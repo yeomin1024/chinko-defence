@@ -1,8 +1,8 @@
-// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드
+// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
 // Sim 상태를 캔버스에 그린다. 파티클과 화면 흔들림은 순수 연출이며 게임 결과에 영향을 주지 않는다.
 (function (CD) {
   'use strict';
-  const { W, H, FRONT, Board, Sim, clamp } = CD, S = CD.Sprites, TAU = Math.PI * 2;
+  const { W, H, Board, Sim, clamp } = CD, S = CD.Sprites, TAU = Math.PI * 2;
   const FONT = '"Black Han Sans", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif', rnd = (a, b) => a + Math.random() * (b - a);
   const BCOL = { ball: ['#ff5a3c', '#ffe9a8'], orb: ['#e0409a', '#ffd6ee'], homing: ['#8a4be0', '#e8d4ff'], spike: ['#2f9fd8', '#e6fbff'], shell: ['#e2541c', '#ffd23f'] };
   class Renderer {
@@ -63,14 +63,12 @@
       this.shake = Math.max(0, this.shake - dt * 26); if (this.shake > .2) c.translate(rnd(-1, 1) * this.shake, rnd(-1, 1) * this.shake * .7);
       this.speed = (this.speed || 0) + ((sim.boss ? 0 : 26) - (this.speed || 0)) * Math.min(1, dt * 2); this.scroll = ((this.scroll || 0) + this.speed * dt) % S.TILE;
       const g = S.ground(sim.def.theme); for (let y = Math.floor(this.scroll) - S.TILE; y < H; y += S.TILE) c.drawImage(g, 0, y); this.ambient(sim.def.theme);
-      this.lane(sim); this.marks(sim); for (const e of sim.enemies.slice().sort((a, b) => a.y - b.y)) if (!e.dead) this.enemy(e, sim); this.cards(sim);
+      this.board(sim, ui); this.marks(sim); for (const e of sim.enemies.slice().sort((a, b) => a.y - b.y)) if (!e.dead) this.enemy(e, sim);
       this.shots(sim); this.player(sim); this.beams(sim); this.ebullets(sim); this.particles(dt, false);
-      this.board(sim, ui); this.flying(sim); this.particles(0, true); this.hud(sim, ui, dt);
+      this.items(sim); this.flying(sim); this.particles(0, true); this.hud(sim, ui, dt);
       c.setTransform(k, 0, 0, k, 0, 0); if (Math.abs(this.fl) > .02) { if (!this.calm) { c.globalAlpha = Math.min(.8, Math.abs(this.fl)); c.fillStyle = this.fl > 0 ? '#fff6df' : '#d8342c'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; } this.fl *= Math.pow(.002, dt); }
     }
-    ambient(theme) { if (this.calm || Math.random() > .12) return; this.add({ x: rnd(0, W), y: rnd(FRONT, H), vx: rnd(-14, 14), vy: theme === 'ice' ? 40 : 18, t: 2.4, r: 1, col: S.TH[theme].amb }); }
-    // 카드가 있을 때 지금 서 있는 칸을 바닥에 표시한다
-    lane(sim) { if (sim.drops.length < 3) return; const c = this.c, l = sim.lane(), w = Sim.LANE_W; c.fillStyle = '#ffffff2b'; c.fillRect(l * w, sim.cardY + 30, w, H - sim.cardY - 58); c.fillStyle = '#ffffff66'; for (let i = 1; i < 3; i++) for (let y = sim.cardY + 34; y < H - 30; y += 14) c.fillRect(i * w - 1, y, 2, 8); }
+    ambient(theme) { if (this.calm || Math.random() > .12) return; this.add({ x: rnd(0, W), y: rnd(0, H), vx: rnd(-14, 14), vy: theme === 'ice' ? 40 : 18, t: 2.4, r: 1, col: S.TH[theme].amb }); }
     marks(sim) {
       const c = this.c; for (const m of sim.marks) {
         if (m.type === 'spot') { const q = 1 - m.t / m.T; c.globalAlpha = .3; c.fillStyle = '#ff3a2c'; c.beginPath(); c.arc(m.x, m.y, m.r, 0, TAU); c.fill(); c.globalAlpha = .55; c.beginPath(); c.arc(m.x, m.y, m.r * q, 0, TAU); c.fill(); c.globalAlpha = 1; c.strokeStyle = '#ffe9a8'; c.lineWidth = 1.6; c.beginPath(); c.arc(m.x, m.y, m.r, 0, TAU); c.stroke(); }
@@ -78,7 +76,7 @@
       }
     }
     beams(sim) {
-      const c = this.c; for (const m of sim.beams) { const x = m.x - m.w / 2, y = Math.max(FRONT + 4, m.e.y - m.e.h * .4), h = H - y; if (m.tele > 0) { c.globalAlpha = .25 + .18 * Math.sin(this.t * 34); c.fillStyle = '#ff3a2c'; c.fillRect(x, y, m.w, h); c.globalAlpha = 1; c.fillStyle = '#ffe9a8'; c.fillRect(x, y, 2, h); c.fillRect(x + m.w - 2, y, 2, h); this.label('위험', m.x, 440, 16, '#fff', 'center'); } else for (const [q, col] of [[1, '#ff5a3c'], [.66, '#ffd23f'], [.3, '#fff']]) { c.fillStyle = col; c.fillRect(m.x - m.w / 2 * q, y, m.w * q, h); } }
+      const c = this.c; for (const m of sim.beams) { const x = m.x - m.w / 2, y = Math.max(0, m.e.y - m.e.h * .4), h = H - y; if (m.tele > 0) { c.globalAlpha = .25 + .18 * Math.sin(this.t * 34); c.fillStyle = '#ff3a2c'; c.fillRect(x, y, m.w, h); c.globalAlpha = 1; c.fillStyle = '#ffe9a8'; c.fillRect(x, y, 2, h); c.fillRect(x + m.w - 2, y, 2, h); this.label('위험', m.x, 450, 16, '#fff', 'center'); } else for (const [q, col] of [[1, '#ff5a3c'], [.66, '#ffd23f'], [.3, '#fff']]) { c.fillStyle = col; c.fillRect(m.x - m.w / 2 * q, y, m.w * q, h); } }
       for (const w of sim.waves) { const f = Math.sin(this.t * 22) * 2; for (const [q, col] of [[9, S.INK], [7, '#ff6a2c'], [3, '#ffe9a8']]) { c.fillStyle = col; for (const [a, b] of [[0, w.gx - w.gw / 2], [w.gx + w.gw / 2, W]]) { c.beginPath(); c.moveTo(a, w.y - q); for (let x = a; x <= b; x += 8) c.lineTo(x, w.y - q - (x / 8 % 2 < 1 ? 5 : 0) + f); c.lineTo(b, w.y - q); c.lineTo(b, w.y + q); c.lineTo(a, w.y + q); c.fill(); } } c.fillStyle = '#8fffb0'; for (let i = 0; i < 2; i++) { const y = w.y - 4 + i * 9; c.beginPath(); c.moveTo(w.gx - 10, y - 5); c.lineTo(w.gx + 10, y - 5); c.lineTo(w.gx, y + 4); c.fill(); } }
     }
     shadow(x, y, w) { const c = this.c; c.fillStyle = '#1d101655'; c.beginPath(); c.ellipse(x, y, w, w * .32, 0, 0, TAU); c.fill(); }
@@ -126,49 +124,51 @@
         else if (p.k === 'bolt') { c.strokeStyle = p.col; c.lineWidth = 2; c.beginPath(); c.moveTo(p.x, p.y); for (let i = 1; i < 6; i++) c.lineTo(p.x + (p.x2 - p.x) * i / 6 + rnd(-7, 7), p.y + (p.y2 - p.y) * i / 6 + rnd(-7, 7)); c.lineTo(p.x2, p.y2); c.stroke(); }
       } a.length = n;
     }
+    // 파칭코: 기계 없이 배경에 봉과 강화 구간만 놓는다. 적과 총알은 그 위를 지나간다.
     board(sim, ui) {
-      const c = this.c, b = sim.board, gold = sim.fever > 0, CX = Board.CX; c.save(); c.beginPath(); c.rect(12, 32, 336, 178); c.clip(); c.fillStyle = gold ? '#7a2c14' : '#173d4f'; c.fillRect(12, 32, 336, 178); c.fillStyle = gold ? '#8c3b18' : '#1c4a5d'; for (let i = 0; i < 5; i++) { c.beginPath(); c.arc(CX, 214, 230 - i * 46, Math.PI, 0); c.arc(CX, 214, 208 - i * 46, 0, Math.PI, true); c.fill(); } c.restore();
-      const gr = c.createLinearGradient(0, 210, 0, 234); gr.addColorStop(0, '#1d1016bb'); gr.addColorStop(1, '#1d101600'); c.fillStyle = gr; c.fillRect(0, 210, W, 24); c.fillStyle = '#7a1420'; c.fillRect(14, 206, 332, 6); c.fillStyle = '#ffc23f'; for (let x = 20; x < 340; x += 16) c.fillRect(x, 208, 8, 2);
-      const warn = b.gateT < 1.6 && Math.sin(this.t * 26) > 0;
+      const c = this.c, b = sim.board, gold = sim.fever > 0, CX = Board.CX, warn = b.gateT < 1.6 && Math.sin(this.t * 26) > 0;
       for (const g of b.gates) {
-        g.hit = Math.max(0, g.hit - .06); const x0 = Math.round(g.x - g.w / 2), y = Math.round(g.y), col = b.jam > 0 ? '#6b6470' : gold ? '#ffd23f' : { up1: '#4be08a', up2: '#ffd23f', swap: '#ff7ac8' }[g.type]; if (warn) c.globalAlpha = .35;
-        c.fillStyle = col + '4d'; c.fillRect(x0, y - 8, g.w, 16); c.fillStyle = col; const o = (this.t * 18) % 8; for (let x = x0 - 8 + o; x < x0 + g.w; x += 8) { const a = Math.max(x, x0), z = Math.min(x + 4.6, x0 + g.w); if (z > a) { c.fillRect(a, y - 9, z - a, 2); c.fillRect(a, y + 7, z - a, 2); } } if (g.hit) { c.globalAlpha = g.hit; c.fillStyle = '#fff'; c.fillRect(x0, y - 8, g.w, 16); c.globalAlpha = 1; }
-        c.fillStyle = S.INK; c.fillRect(x0 - 2, y - 10, 4, 20); c.fillRect(x0 + g.w - 2, y - 10, 4, 20); this.label(b.jam > 0 ? '봉쇄' : g.type === 'swap' ? '변신 +1' : '등급 +' + ((g.type === 'up2' ? 2 : 1) + (gold ? 1 : 0)), g.x, y + .5, 13, '#fff', 'center', '#12222b'); c.globalAlpha = 1;
+        g.hit = Math.max(0, g.hit - .06); const x0 = Math.round(g.x - g.w / 2), y = Math.round(g.y), col = b.jam > 0 ? '#6b6470' : gold ? '#ffd23f' : { up1: '#4be08a', up2: '#ffd23f', swap: '#ff7ac8' }[g.type];
+        c.globalAlpha = warn ? .3 : .85; c.fillStyle = '#12222baa'; c.fillRect(x0, y - 8, g.w, 16); c.fillStyle = col; const o = (this.t * 18) % 8; for (let x = x0 - 8 + o; x < x0 + g.w; x += 8) { const a = Math.max(x, x0), z = Math.min(x + 4.6, x0 + g.w); if (z > a) { c.fillRect(a, y - 9, z - a, 2); c.fillRect(a, y + 7, z - a, 2); } }
+        c.fillRect(x0 - 2, y - 10, 3, 20); c.fillRect(x0 + g.w - 1, y - 10, 3, 20); if (g.hit) { c.globalAlpha = g.hit; c.fillStyle = '#fff'; c.fillRect(x0, y - 8, g.w, 16); c.globalAlpha = 1; }
+        this.label(b.jam > 0 ? '봉쇄' : g.type === 'swap' ? '변신 +1' : '등급 +' + ((g.type === 'up2' ? 2 : 1) + (gold ? 1 : 0)), g.x, y + .5, 12.5, col, 'center', '#12222b'); c.globalAlpha = 1;
       }
-      for (const p of b.pegs) { p.hit = Math.max(0, p.hit - .07); c.fillStyle = '#0d2530'; c.beginPath(); c.arc(p.x + 1, p.y + 2, p.r, 0, TAU); c.fill(); c.fillStyle = p.hit ? '#fff' : p.bump ? '#ff5a3c' : p.wall ? '#c98f2a' : '#e9d9a8'; c.beginPath(); c.arc(p.x, p.y, p.r + p.hit * 1.6, 0, TAU); c.fill(); if (p.bump) { c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(p.x, p.y, 3, 0, TAU); c.fill(); } else { c.fillStyle = '#fff'; c.fillRect(p.x - 1.5, p.y - 1.5, 1.4, 1.4); } }
+      for (const p of b.pegs) {
+        p.hit = Math.max(0, p.hit - .07); const r = p.r + p.hit * 1.8;
+        c.fillStyle = '#1d101666'; c.beginPath(); c.ellipse(p.x + 3, p.y + 6, p.r + 1, p.r * .6, 0, 0, TAU); c.fill();
+        for (const [q, col] of [[r + 1.4, S.INK], [r, p.hit ? '#fff' : p.bump || gold ? '#ffc23f' : p.wall ? '#8d99a6' : '#c3cdd6']]) { c.fillStyle = col; c.beginPath(); c.arc(p.x, p.y, q, 0, TAU); c.fill(); }
+        c.fillStyle = '#fff'; c.fillRect(p.x - r * .5, p.y - r * .5, Math.max(1.4, r * .4), Math.max(1.4, r * .4));
+      }
       const cur = b.cur, on = cur.on;
       if (b.energy > 0 && !ui.demo && (on || b.busy)) { c.globalAlpha = on ? 1 : .5; const col = on ? '#ffd23f' : '#fff3d6'; if (b.device === 'paddle') { c.fillStyle = S.INK; c.fillRect(cur.x - 43, cur.y - 1, 86, 9); c.fillStyle = col; c.fillRect(cur.x - 42, cur.y, 84, 7); } else if (b.device === 'magnet') { c.strokeStyle = col; c.lineWidth = 2; const q = on ? (this.t * 2) % 1 : .5; c.beginPath(); c.arc(cur.x, cur.y, 46 * (1 - q) + 9, 0, TAU); c.stroke(); this.img(S.icon('magnet'), cur.x - 8, cur.y - 8); } else { const a = clamp((cur.x - CX) / 100, -1, 1), s = Math.sign(a) || 1; c.fillStyle = col; for (let i = 0; i < 3; i++) { const x = CX + a * (30 + i * 26); c.beginPath(); c.moveTo(x, cur.y - 11); c.lineTo(x + s * 15, cur.y); c.lineTo(x, cur.y + 11); c.fill(); } } c.globalAlpha = 1; }
-      for (const k of b.caps) this.cap(k.item, k.x, k.y, 1);
-      c.drawImage(S.machine(), 0, 0);
-      const need = sim.feverNeed(); if (gold) this.label('피버 ' + Math.ceil(sim.fever), CX, 15, 15, '#ffd23f', 'center'); else for (let i = 0; i < need; i++) { const x = CX + (i - (need - 1) / 2) * 13; c.fillStyle = i < sim.gauge ? '#ffd23f' : '#6b2430'; c.fillRect(x - 5, 9, 10, 11); if (i < sim.gauge) { c.fillStyle = '#fff6c0'; c.fillRect(x - 5, 9, 10, 3); } }
-      c.fillStyle = '#7a4a10'; c.fillRect(16, 30, 328, 3); c.fillStyle = b.gateT < 1.6 ? '#ff4a3c' : '#4be08a'; c.fillRect(16, 30, 328 * clamp(b.gateT / b.period, 0, 1), 3);
     }
     stars(x, y, n) { for (let i = 0; i < n; i++) this.c.drawImage(S.star(1), Math.round(x + (i - n / 2) * 9), Math.round(y - 5)); }
     cap(it, x, y, name) { const c = this.c, K = CD.CATS[CD.ITEM[it.id].cat]; if (it.grade >= 3) { c.globalAlpha = .3 + .2 * Math.sin(this.t * 9); c.fillStyle = '#ffd23f'; c.beginPath(); c.arc(x, y, 18, 0, TAU); c.fill(); c.globalAlpha = 1; } this.img(S.capsule(it.id), x - 14, y - 14); if (it.grade > 1) this.stars(x, y - 14, it.grade); if (name) this.label(CD.ITEM[it.id].s, clamp(x, 28, W - 28), y + 17, 11.5, K.lit, 'center'); }
     flying(sim) {
       for (const f of sim.flying) if (f.t > 0) { this.cap(f.item, f.x, f.y); if (Math.random() < .6) this.add({ x: f.x, y: f.y, t: .35, r: 2, col: '#ffd23f' }); }
-      const n = new Set(sim.waiting.map(w => w.g)).size; if (n && (sim.board.busy || sim.drops.length)) this.label('다음 묶음 ' + n, W / 2, 43, 11, '#ffd23f', 'center');
+      const n = new Set(sim.waiting.map(w => w.g)).size; if (n && (sim.board.busy || sim.drops.length)) this.label('다음 묶음 ' + n, W / 2, Board.Y0 - 10, 11, '#ffd23f', 'center');
     }
-    // 전리품 카드: 분류 색 + 큰 아이콘 + 이름 + 큰 수치 + 별(등급)
-    cards(sim) {
-      const c = this.c, w = 114, h = 74, me = sim.drops.length === 3 ? sim.lane() : -1;
-      for (const d of sim.drops) {
-        const D = CD.ITEM[d.item.id], K = CD.CATS[D.cat], v = D.v[d.item.grade], on = d.lane === me, x = Math.round(d.x - w / 2), y = Math.round(d.y - h / 2), rr = (X, Y, W0, H0, r, col) => { c.fillStyle = col; c.beginPath(); c.roundRect(X, Y, W0, H0, r); c.fill(); };
-        rr(x - 1, y + 3, w + 4, h + 2, 8, '#1d101666'); rr(x - (on ? 4 : 2), y - (on ? 4 : 2), w + (on ? 8 : 4), h + (on ? 8 : 4), 9, on ? '#ffd23f' : S.INK); rr(x, y, w, h, 7, K.col); rr(x, y, w, 6, 7, K.lit); rr(x + 3, y + 22, w - 6, h - 25, 5, '#fffaf0');
-        this.label(D.name, d.x, y + 12, 14.5, '#fff', 'center'); c.drawImage(S.icon(d.item.id), x + 5, y + 23, 34, 34); this.stars(x + 22, y + 62, d.item.grade);
-        c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#5c3a40'; c.font = `11.5px ${FONT}`; c.fillText(D.what(v, sim.p), x + 74, y + 33); const s = D.big(v, sim.p); c.fillStyle = K.col; c.font = `${s.length > 4 ? 20 : 24}px ${FONT}`; c.fillText(s, x + 74, y + 53);
-      }
-      if (sim.drops.length === 3 && sim.cardY < 330) this.label('하나만 선택! 원하는 칸으로 이동', W / 2, sim.cardY + 52, 13, '#fff', 'center');
+    // 파칭코 안의 캡슐과 떨어지는 아이템. 빠져나온 뒤에는 이름과 수치를 함께 보여 준다.
+    items(sim) {
+      const c = this.c; for (const k of sim.board.caps) this.cap(k.item, k.x, k.y, 1);
+      sim.drops.forEach((d, i) => {
+        if (d.t < 2 && Math.floor(this.t * 10) % 2) return;
+        const D = CD.ITEM[d.item.id], K = CD.CATS[D.cat], v = D.v[d.item.grade], bob = d.y >= Sim.FLOOR - 1 ? Math.sin(this.t * 5 + i) * 2 - 2 : 0, x = clamp(d.x, 36, W - 36);
+        c.fillStyle = K.col + '66'; c.beginPath(); c.ellipse(d.x, Sim.FLOOR + 16, 17, 5, 0, 0, TAU); c.fill();
+        this.cap(d.item, d.x, d.y + bob); this.label(D.s, x, d.y + bob + 20, 12.5, K.lit, 'center'); this.label(D.big(v, sim.p), x, d.y + bob + 34, 14, '#fff', 'center');
+      });
     }
     hud(sim, ui, dt) {
       const c = this.c, p = sim.p; if (!ui.demo) {
+        const need = sim.feverNeed(), b0 = sim.board; if (sim.fever > 0) this.label('피버 ' + Math.ceil(sim.fever), W / 2, 13, 15, '#ffd23f', 'center'); else for (let i = 0; i < need; i++) { const x = W / 2 + (i - (need - 1) / 2) * 13; c.fillStyle = S.INK; c.fillRect(x - 6, 6, 12, 13); c.fillStyle = i < sim.gauge ? '#ffd23f' : '#6b2430'; c.fillRect(x - 5, 7, 10, 11); }
+        c.fillStyle = S.INK; c.fillRect(W / 2 - 46, 22, 92, 5); c.fillStyle = b0.gateT < 1.6 ? '#ff4a3c' : '#4be08a'; c.fillRect(W / 2 - 45, 23, 90 * clamp(b0.gateT / b0.period, 0, 1), 3);
         c.fillStyle = '#1d1016d9'; c.fillRect(0, H - 27, W, 27); c.fillStyle = '#c4242c'; c.fillRect(0, H - 28, W, 2);
         const gap = Math.min(17, 170 / p.s.maxHp); for (let i = 0; i < p.s.maxHp; i++) { const x = 8 + i * gap, y = H - 20, on = i < p.hp, q = on && p.hp <= 1 ? Math.sin(this.t * 12) * .6 : 0; for (const [o, col] of [[1.3, S.INK], [0, on ? '#ff4a4a' : '#5c3a40']]) { c.fillStyle = col; c.beginPath(); c.arc(x + 3.4, y + 4, 3.8 + o + q, 0, TAU); c.arc(x + 9.6, y + 4, 3.8 + o + q, 0, TAU); c.fill(); c.beginPath(); c.moveTo(x - o * 1.2, y + 5.4); c.lineTo(x + 13 + o * 1.2, y + 5.4); c.lineTo(x + 6.5, y + 13 + o * 1.3); c.fill(); } if (on) { c.fillStyle = '#ffd0d0'; c.fillRect(x + 2, y + 2, 2.4, 2.4); } }
         if (p.armor) this.label('방탄 ' + p.armor, 14 + p.s.maxHp * gap, H - 12, 13, '#7dd8ff'); this.label(CD.WEAPONS[p.weapon].name + ' Lv.' + p.lv, W - 8, H - 12, 14.5, '#ffd23f', 'right');
         this.label(Math.floor(sim.score).toLocaleString('ko-KR'), 10, 15, 15, '#fff'); this.label('구슬 ' + Math.floor(sim.coins), W - 10, 15, 14, '#ffd23f', 'right'); if (sim.combo > 4) this.label(sim.combo + ' 연속', W - 10, H - 40, 14, '#ff9d2e', 'right');
-        if (!sim.boss) { const n = sim.steps.length; for (let i = 0; i < n; i++) { const x = W / 2 + (i - (n - 1) / 2) * 17, k = sim.steps[i], r = k === 'wave' ? 3.4 : 5.4; c.fillStyle = S.INK; c.beginPath(); c.arc(x, 222, r + 1.6, 0, TAU); c.fill(); c.fillStyle = i < sim.stepI ? '#ffd23f' : i === sim.stepI ? (Math.sin(this.t * 8) > 0 ? '#fff' : '#ff9d2e') : k === 'wave' ? '#a8948a' : '#e0403c'; c.beginPath(); c.arc(x, 222, r, 0, TAU); c.fill(); } }
+        if (!sim.boss) { const n = sim.steps.length; for (let i = 0; i < n; i++) { const x = W / 2 + (i - (n - 1) / 2) * 17, k = sim.steps[i], r = k === 'wave' ? 3.4 : 5.4; c.fillStyle = S.INK; c.beginPath(); c.arc(x, 39, r + 1.6, 0, TAU); c.fill(); c.fillStyle = i < sim.stepI ? '#ffd23f' : i === sim.stepI ? (Math.sin(this.t * 8) > 0 ? '#fff' : '#ff9d2e') : k === 'wave' ? '#a8948a' : '#e0403c'; c.beginPath(); c.arc(x, 39, r, 0, TAU); c.fill(); } }
       }
-      const B = sim.boss; if (B && !ui.demo) { const w = 328, x = 16, y = 226, q = clamp(B.hp / B.maxHp, 0, 1); B.lag = B.lag === undefined ? 1 : B.lag + (q - B.lag) * Math.min(1, dt * 3); c.fillStyle = S.INK; c.fillRect(x - 2, y - 2, w + 4, 12); c.fillStyle = '#5c1a20'; c.fillRect(x, y, w, 8); c.fillStyle = '#ffe9a8'; c.fillRect(x, y, w * clamp(B.lag, 0, 1), 8); c.fillStyle = '#ff4a3c'; c.fillRect(x, y, w * q, 8); c.fillStyle = '#ff9d8a'; c.fillRect(x, y, w * q, 2.4); this.label(B.d.name, W / 2, y + 1, 14, '#fff3d6', 'center'); }
+      const B = sim.boss; if (B && !ui.demo) { const w = 328, x = 16, y = 36, q = clamp(B.hp / B.maxHp, 0, 1); B.lag = B.lag === undefined ? 1 : B.lag + (q - B.lag) * Math.min(1, dt * 3); c.fillStyle = S.INK; c.fillRect(x - 2, y - 2, w + 4, 12); c.fillStyle = '#5c1a20'; c.fillRect(x, y, w, 8); c.fillStyle = '#ffe9a8'; c.fillRect(x, y, w * clamp(B.lag, 0, 1), 8); c.fillStyle = '#ff4a3c'; c.fillRect(x, y, w * q, 8); c.fillStyle = '#ff9d8a'; c.fillRect(x, y, w * q, 2.4); this.label(B.d.name, W / 2, y + 1, 14, '#fff3d6', 'center'); }
       const b = this.banner; if (b && !ui.demo) { b.t -= dt; if (b.t <= 0) this.banner = null; else { const q = Math.min(1, (b.T - b.t) * 6, b.t * 5), y = 384; c.globalAlpha = q; c.fillStyle = b.warn ? '#8a1420' : '#1d1016d9'; c.fillRect(0, y - 34 * q, W, 68 * q); if (b.warn) { c.fillStyle = '#ffc23f'; for (let x = -24 - (this.t * 40) % 24; x < W; x += 24) for (const Y of [y - 34, y + 27]) { c.beginPath(); c.moveTo(x, Y + 7); c.lineTo(x + 7, Y); c.lineTo(x + 19, Y); c.lineTo(x + 12, Y + 7); c.fill(); } } this.label(b.b, W / 2, y - 14, 14, '#fff3d6', 'center'); this.label(b.a, W / 2, y + 9, 28, b.col, 'center'); c.globalAlpha = 1; } }
     }
   }

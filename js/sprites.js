@@ -1,4 +1,4 @@
-// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드
+// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
 // 픽셀 아트를 코드로 굽는다: 도형을 1배율로 그린 뒤 알파를 이진화하고 1px 외곽선을 입혀 캐시한다.
 (function (CD) {
   'use strict';
@@ -135,14 +135,5 @@
     for (let y = 0; y < T; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, o = (M[(y & 3) * 4 + (x & 3)] / 16 - .47) * 8; for (let k = 0; k < 3; k++) d[i + k] = Math.min(255, Math.round((d[i + k] + o) / 8) * 8); }
     c.putImageData(im, 0, 0); c = prev; cache.set(key, s); return s;
   }
-  // ── 파칭코 기계 외장(투명 배경, 화면 폭 전체) ──
-  function machine() {
-    return bake('machine', 360, 222, () => {
-      const rr = (x, y, w, h, r, col) => { c.fillStyle = col; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
-      rr(1, -8, 358, 226, 12, '#8a1420'); rr(1, -8, 358, 220, 12, '#c4242c'); R(4, 1, 352, 3, '#f0675c'); rr(6, 27, 348, 184, 8, '#7a4a10'); rr(6, 26, 348, 182, 8, '#f0b83a'); rr(8, 28, 344, 3, 2, '#fff0b0');
-      R(118, 0, 124, 28, '#7a1420'); rr(121, 2, 118, 25, 5, '#ffd23f'); rr(125, 5, 110, 19, 3, '#2a0a10');
-      c.clearRect(14, 34, 332, 188); for (const x of [0, 340]) { R(x + 1, 200, 18, 20, '#8a1420'); R(x + 1, 200, 18, 4, '#f0675c'); E(x + 10, 212, 4.6, 4.6, '#7a1420'); }
-    });
-  }
-  CD.Sprites = { hero, gun, enemy, white, capsule, star, icon, ground, machine, TILE, bake, TH, INK, mk, size: id => DRAW[id] };
+  CD.Sprites = { hero, gun, enemy, white, capsule, star, icon, ground, TILE, bake, TH, INK, mk, size: id => DRAW[id] };
 })(globalThis.CD = globalThis.CD || {});

@@ -1,9 +1,9 @@
-// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드
+// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
 // 파칭코 보드: 핀 충돌 물리, 강화 구간(게이트) 이동, 조작 장치(자석/튕김판/기울임).
 (function (CD) {
   'use strict';
-  const X0 = 16, X1 = 344, Y0 = 36, Y1 = 196, R = 11, CX = (X0 + X1) / 2;          // 보드 내부 영역, 캡슐 반지름
-  const COL = (X1 - X0) / 8, ROW0 = 60, ROWH = 28, ROWS = 5;
+  const X0 = 12, X1 = 348, Y0 = 228, Y1 = 424, R = 11, CX = (X0 + X1) / 2;          // 보드 내부 영역, 캡슐 반지름
+  const COL = (X1 - X0) / 8, ROW0 = 252, ROWH = 36, ROWS = 5;
   const GRAV = 215, VMAX = 215, GATE_PERIOD = 9, PADDLE_W = 84, GATE_W = 74;
   const DEVICE_MAX = 60;
 
@@ -11,7 +11,7 @@
     constructor(rng, hooks) {
       this.rng = rng; this.hooks = hooks || {};
       this.caps = []; this.gates = []; this.gateT = 0; this.gateN = 2; this.gateW = GATE_W;
-      this.period = GATE_PERIOD; this.golden = false; this.jam = 0; this.cur = { x: CX, y: 140, on: false };
+      this.period = GATE_PERIOD; this.golden = false; this.jam = 0; this.cur = { x: CX, y: 320, on: false };
       this.device = 'magnet'; this.energy = 0; this.drain = 1; this.using = false;
       this.buildPegs(); this.shuffleGates();
     }
@@ -50,7 +50,7 @@
     get busy() { return this.caps.length > 0; }
     drop(item, idx, n) {
       const span = n > 1 ? (idx - (n - 1) / 2) * 88 : 0;
-      this.caps.push({ item, x: CD.clamp(CX + span + this.rng.range(-24, 24), X0 + R, X1 - R), y: Y0 + 2 - idx * 4,
+      this.caps.push({ item, x: CD.clamp(CX + span + this.rng.range(-24, 24), X0 + R, X1 - R), y: Y0 + 10 - idx * 4,
         vx: this.rng.range(-30, 30), vy: 20, a: 0, still: 0, age: 0, passed: [] });
     }
     addEnergy(type, sec) { this.device = type; this.energy = Math.min(DEVICE_MAX, this.energy + sec); }

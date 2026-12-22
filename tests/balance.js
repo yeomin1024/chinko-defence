@@ -1,4 +1,4 @@
-// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드: node tests/balance.js [판수] [캐릭터] [실력0~1]
+// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
 const CD = require('./load.js');
 const N = +process.argv[2] || 20, char = process.argv[3] || 'hana', skill = process.argv[4] === undefined ? 1 : +process.argv[4];
 const meta = process.argv[5] ? JSON.parse(process.argv[5]) : {};

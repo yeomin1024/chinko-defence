@@ -1,11 +1,11 @@
-// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드
+// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
 // 게임 규칙 전체(플레이어, 몬스터, 탄, 전리품, 스테이지 진행). 화면/소리는 hooks.fx 이벤트로만 알린다.
 (function (CD) {
   'use strict';
-  const { W, H, FRONT, clamp, dist2, Log, Board } = CD;
+  const { W, H, clamp, dist2, Log, Board } = CD;
   const ZONE = { x0: 14, x1: W - 14, y0: 470, y1: 602 };        // 플레이어가 움직일 수 있는 아래쪽 구역
   const DRAG_SPEED = 620, KEY_SPEED = 230, IFRAME = 1.3, DODGE_CAP = .5;
-  const LANES = 3, LANE_W = W / LANES, CARD_Y0 = FRONT + 46, CARD_SPEED = 118;   // 전리품 카드 3칸
+  const BUNDLE = 3, FLOOR = 556, DROP_TTL = 6, DROP_GAP = 74;          // 한 묶음 개수, 아이템이 멈추는 높이, 바닥 유지 시간, 아이템 간격
   const QUEUE_MAX = 2, PITY = 13, FEVER_TIME = 9, COMBO_TIME = 2.5;
   const BASE_DROP = .1;
   // 곱연산 폭주 방지: 무기 레벨은 완만하게, 다중탄/작열탄은 상한을 둔다(tests/power.js로 확인)
@@ -89,7 +89,7 @@
       }
       Object.assign(p, { x: W / 2, y: 580, tx: W / 2, ty: 580, vx: 0, inv: 1.5, cool: .3 });
       this.enemies = []; this.shots = []; this.bullets = []; this.beams = []; this.waves = []; this.marks = [];
-      this.flying = []; this.waiting = []; this.drops = []; this.groups = {}; this.timers = []; this.drones = []; this.cardY = CARD_Y0;
+      this.flying = []; this.waiting = []; this.drops = []; this.groups = {}; this.timers = []; this.drones = [];
       this.board = new Board(this.brng, {
         gate: (c, g) => this.onGate(c, g), exit: c => this.onExit(c), peg: (g, c) => this.fx('peg', c.x, c.y, { bump: g.bump }),
       });
@@ -127,7 +127,7 @@
       o = o || {};
       const d = o.boss === 'mid' ? CD.MIDS[id] : o.boss ? CD.BOSSES[id] : CD.ENEMIES[id];
       const mul = o.boss === 'mid' ? this.diff.midHp : o.boss ? this.diff.bossHp : this.diff.hp;
-      const e = { uid: ++this.uid, id, d, boss: o.boss || null, x: o.x || (o.boss ? W / 2 : this.rng.range(28, W - 28)), y: o.y || FRONT - 6, z: 0, vx: 0, vy: 0, w: d.w, h: d.h, t: this.rng.range(0, 6), face: -1, flash: 0, wind: 0,
+      const e = { uid: ++this.uid, id, d, boss: o.boss || null, x: o.x || (o.boss ? W / 2 : this.rng.range(28, W - 28)), y: o.y === undefined ? -2 : o.y, z: 0, vx: 0, vy: 0, w: d.w, h: d.h, t: this.rng.range(0, 6), face: -1, flash: 0, wind: 0,
         cd: this.rng.range(.6, 1.6) + (o.boss ? .6 : 0), cdMul: 1, spdMul: 1, hold: d.hold ? this.rng.range(d.hold[0], d.hold[1]) : 0, shield: (d.shield || 0) * mul, burn: 0, dead: false, small: !!o.small, shotI: 0, contact: 0 };
       e.maxHp = d.hp * mul * this.rt.hp * (o.small ? .4 : 1);
       if (o.small) { e.w *= .65; e.h *= .65; }
@@ -193,7 +193,7 @@
     aim(dt) {
       const p = this.p, my = p.y - 30; let best = 0, bd = 1e9;
       for (const e of this.enemies) {
-        const dx = e.x - p.x, dy = my - (e.y - e.h / 2); if (e.dead || dy < 4 || e.y < FRONT + 8) continue;
+        const dx = e.x - p.x, dy = my - (e.y - e.h / 2); if (e.dead || dy < 4 || e.y < 14) continue;
         const d = Math.hypot(dx, dy), a = Math.atan2(dx, dy), half = Math.atan2(e.w * .4, d); if (Math.abs(a) - half > .2) continue;
         if (d < bd) { bd = d; best = Math.abs(a) <= half ? 0 : a; }
       }
@@ -242,7 +242,7 @@
         if (e.affix === 'regen' && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * .03 * dt);
         const rage = e.boss && e.hp < e.maxHp * .5 ? .7 : 1;
         if (rage < 1 && !e.raged) { e.raged = 1; this.fx('rage', e.x, e.y - e.h); }
-        const entering = e.y < FRONT + e.h * .7 + 8;
+        const entering = e.y < e.h * .7 + 8;
         if (e.dash > 0) { e.dash -= dt; e.vx = e.dashX; e.vy = e.dashV; }
         else if (e.wind > 0) { e.wind -= dt; e.vx = 0; e.vy = 0; if (e.wind <= 0) { this.attack(e, e.next); e.cd = d.cd * this.diff.cd * e.cdMul * rage * this.rng.range(.85, 1.2); } }
         else {
@@ -257,7 +257,7 @@
         }
         e.x = clamp(e.x + e.vx * dt, e.w * .4, W - e.w * .4); e.y += e.vy * dt;
         // 화면 아래로 빠져나간 몬스터는 다시 위에서 나온다(놓쳐도 목숨은 줄지 않음)
-        if (e.y > H + e.h) { e.y = FRONT - 6; e.dash = 0; if (!e.boss) e.x = this.rng.range(28, W - 28); }
+        if (e.y > H + e.h) { e.y = -2; e.dash = 0; if (!e.boss) e.x = this.rng.range(28, W - 28); }
         if (e.contact <= 0 && Math.abs(e.x - p.x) < e.w * .36 + 6 && Math.abs(e.y - e.h * .4 - (p.y - 15)) < e.h * .36 + 9 && this.hurt(d.name)) e.contact = 1;
       }
       for (let i = this.marks.length - 1; i >= 0; i--) { const m = this.marks[i]; if ((m.t -= dt) <= 0 || (m.e && m.e.dead)) this.marks.splice(i, 1); }
@@ -266,11 +266,11 @@
       const d = e.d, p = this.p, sp = d.spd * e.spdMul * (entering ? 1.8 : 1);
       if (d.ai === 'hop') e.z = Math.abs(Math.sin(e.t * 4)) * (e.boss ? 14 : 8);
       if (e.boss) {                                              // 보스는 기계 앞을 좌우로 오가며 지킨다
-        const tx = W / 2 + Math.sin(e.t * .55) * (W / 2 - e.w / 2 - 6), ty = FRONT + e.h + 34 + Math.sin(e.t * .9) * 10;
-        e.vx = clamp((tx - e.x) * 1.4, -sp * 2, sp * 2); e.vy = clamp((ty - e.y) * 1.8, -190, 80); return;
+        const tx = W / 2 + Math.sin(e.t * .55) * (W / 2 - e.w / 2 - 6), ty = e.h + 96 + Math.sin(e.t * .9) * 10;
+        e.vx = clamp((tx - e.x) * 1.4, -sp * 2, sp * 2); e.vy = clamp((ty - e.y) * 1.8, -190, 90); return;
       }
       if (e.hold) {
-        if (e.hold < 430) e.hold += 4 * dt;                      // 오래 두면 조금씩 밀고 내려온다
+        if (e.hold < 420) e.hold += 6 * dt;                      // 오래 두면 조금씩 밀고 내려온다
         e.vy = clamp((e.hold - e.y) * 2, -sp, sp);
         e.vx = d.ai === 'fly' ? Math.sin(e.t * 1.3 + e.uid) * sp : clamp((p.x - e.x) * .25, -sp * .3, sp * .3) * (entering ? 0 : 1);
       } else { e.vy = sp; e.vx = entering ? 0 : clamp((p.x - e.x) * .6, -sp * .55, sp * .55); }
@@ -317,7 +317,7 @@
         case 'beam2': { const safe = r.int(0, 2); for (let i = 0; i < 3; i++) if (i !== safe) this.beams.push({ x: 60 + i * 120, w: 112, e, tele: 1.25, dur: .45, by }); break; }
         case 'dash': { const t = .95, v = e.boss ? 400 : 330; e.dash = t; e.dashV = v; e.dashX = clamp((p.x - e.x) / (Math.max(60, p.y - e.y) / v), -170, 170); break; }
         case 'summonBat': case 'summonSlime': if (this.enemies.length < 8) for (const o of [-34, 34]) this.spawn(id === 'summonBat' ? 'bat' : 'slime', { x: clamp(e.x + o, 20, W - 20), y: e.y + 4 }); else this.shootAt(e, 3, .22, 150); break;
-        case 'jam': this.board.jam = 5; this.fx('jam', W / 2, 110); this.shootAt(e, 3, .28, 160, 'orb'); break;
+        case 'jam': this.board.jam = 5; this.fx('jam', W / 2, 320); this.shootAt(e, 3, .28, 160, 'orb'); break;
       }
     }
     damage(e, amt, o) {
@@ -335,7 +335,7 @@
     }
     boom(x, y, r, dmg, small) {
       this.fx('boom', x, y, { r, small });
-      for (const e of this.enemies) if (!e.dead && e.y > FRONT) { const dx = Math.max(0, Math.abs(e.x - x) - e.w / 2), dy = Math.max(0, Math.abs(e.y - e.h / 2 - y) - e.h / 2); if (dx * dx + dy * dy < r * r) this.damage(e, dmg, { raw: 1 }); }
+      for (const e of this.enemies) if (!e.dead && e.y > 0) { const dx = Math.max(0, Math.abs(e.x - x) - e.w / 2), dy = Math.max(0, Math.abs(e.y - e.h / 2 - y) - e.h / 2); if (dx * dx + dy * dy < r * r) this.damage(e, dmg, { raw: 1 }); }
     }
     kill(e) {
       e.dead = true; this.kills++; this.combo++; this.comboT = COMBO_TIME; this.bestCombo = Math.max(this.bestCombo, this.combo);
@@ -361,7 +361,7 @@
       const groups = new Set([...this.flying, ...this.waiting].map(f => f.g)).size;
       if (groups >= QUEUE_MAX && !e.boss) { this.gain(1); return; }      // 대기열이 가득 차면 구슬로 바꾼다
       this.pity = 0;
-      const n = LANES, g = ++this.uid, bonus = this.rt.grade + (e.boss === 'boss' ? 1 : 0) + (e.affix ? 1 : 0);
+      const n = BUNDLE, g = ++this.uid, bonus = this.rt.grade + (e.boss === 'boss' ? 1 : 0) + (e.affix ? 1 : 0);
       const items = this.makeBundle(n, bonus); this.groups[g] = { items };
       items.forEach((item, i) => this.flying.push({ g, i, n: items.length, item, x: e.x, y: e.y - e.h / 2, sx: e.x, sy: e.y - e.h / 2, ex: W / 2 + (i - 1) * 60, t: -i * .12, dur: .95 }));
       this.fx('loot', e.x, e.y - e.h / 2, { n: items.length });
@@ -377,43 +377,55 @@
     }
     loot(dt) {
       for (let i = this.flying.length - 1; i >= 0; i--) {
-        const f = this.flying[i]; f.t += dt; const k = clamp(f.t / f.dur, 0, 1), top = -60;
-        f.x = f.sx + (f.ex - f.sx) * k; f.y = (1 - k) * (1 - k) * f.sy + 2 * k * (1 - k) * top + k * k * 18;
-        if (k >= 1) { this.flying.splice(i, 1); this.waiting.push(f); this.fx('hopper', f.x, 18); }
+        const f = this.flying[i]; f.t += dt; const k = clamp(f.t / f.dur, 0, 1), top = Math.min(f.sy, Board.Y0) - 70;
+        f.x = f.sx + (f.ex - f.sx) * k; f.y = (1 - k) * (1 - k) * f.sy + 2 * k * (1 - k) * top + k * k * Board.Y0;
+        if (k >= 1) { this.flying.splice(i, 1); this.waiting.push(f); this.fx('hopper', f.x, Board.Y0); }
       }
       if (this.waiting.length && !this.board.busy && !this.drops.length) {        // 앞 묶음을 고르기 전에는 다음 묶음을 내보내지 않는다
         const g = this.waiting[0].g;
         if (!this.flying.some(f => f.g === g)) {
           this.waiting = this.waiting.filter(f => { if (f.g !== g) return true; f.item.g = g; this.board.drop(f.item, f.i, f.n); return false; });
-          this.fx('release', W / 2, 30);
+          this.fx('release', W / 2, Board.Y0);
         }
       }
-      // 카드 3장이 다 모이면 나란히 내려오고, 플레이어가 서 있는 칸의 한 장만 먹는다
-      const p = this.p, D = this.drops; if (!D.length) { this.cardY = CARD_Y0; return; }
-      let ready = !this.board.busy; for (const d of D) { d.t += dt; d.x += ((d.lane + .5) * LANE_W - d.x) * Math.min(1, 11 * dt); if (d.t < .45) ready = false; }
-      if (ready) this.cardY += CARD_SPEED * dt;
-      for (const d of D) d.y += (this.cardY - d.y) * Math.min(1, 14 * dt);
-      if (this.cardY >= p.y - 36) this.pick(D.find(d => d.lane === this.lane()) || D[0]);
+      // 파칭코를 빠져나온 아이템은 그대로 떨어진다. 닿으면 그 하나만 얻고 같은 묶음은 사라진다.
+      const p = this.p, D = this.drops;
+      for (const d of D) {
+        d.vy = Math.min(105, d.vy + 210 * dt); d.x = clamp(d.x + d.vx * dt, 30, W - 30); d.y += d.vy * dt; d.vx *= 1 - 1.6 * dt;
+        if (d.y >= FLOOR) { d.y = FLOOR; d.vy = d.vy > 50 ? -d.vy * .3 : 0; d.vx *= .9; d.t -= dt; }
+      }
+      // 겹치면 원하는 것만 고를 수 없으므로 옆으로 벌린다
+      for (let i = 0; i < D.length; i++) for (let j = i + 1; j < D.length; j++) {
+        const a = D[i], b = D[j], dx = b.x - a.x, over = DROP_GAP - Math.abs(dx); if (over <= 0 || Math.abs(a.y - b.y) > 44) continue;
+        const push = Math.min(over / 2, 130 * dt) * (dx >= 0 ? 1 : -1); a.x = clamp(a.x - push, 30, W - 30); b.x = clamp(b.x + push, 30, W - 30);
+      }
+      let got = null, bd = 1e9;
+      for (let i = D.length - 1; i >= 0; i--) {
+        const d = D[i];
+        if (d.t <= 0) { D.splice(i, 1); this.fx('fizzle', d.x, d.y); Log.info('PICK', { event: 'expired', id: d.item.id, grade: d.item.grade, group: d.item.g }); continue; }
+        const dx = Math.abs(p.x - d.x), dy = Math.abs(p.y - 15 - d.y);
+        if (dx < 22 && dy < 30 && dx + dy < bd) { bd = dx + dy; got = d; }
+      }
+      if (got) this.pick(got);
     }
-    lane() { return clamp(Math.floor(this.p.x / LANE_W), 0, LANES - 1); }
     onGate(c, g) {
       const it = c.item, b = it.grade, was = it.id;
       const bonus = this.fever > 0 ? 1 : 0;
       if (g.type === 'swap') { const d = this.makeBundle(1, 0, (this.groups[it.g] ? this.groups[it.g].items : []).map(x => x.id))[0]; it.id = d.id; it.grade = Math.min(4, it.grade + 1); } else it.grade = Math.min(4, it.grade + (g.type === 'up2' ? 2 : 1) + bonus);
       Log.info('GATE', { event: 'pass', type: g.type, group: it.g, id: was === it.id ? was : was + '→' + it.id, grade_before: b, grade_after: it.grade });
       this.fx('gate', c.x, c.y, { grade: it.grade, up: it.grade > b, type: g.type });
-      if (this.fever <= 0) { this.gauge++; if (this.gauge >= this.feverNeed()) { this.gauge = 0; this.fever = FEVER_TIME; this.board.golden = true; this.fx('fever', W / 2, 100); Log.info('GATE', { event: 'fever', sec: FEVER_TIME }); } }
+      if (this.fever <= 0) { this.gauge++; if (this.gauge >= this.feverNeed()) { this.gauge = 0; this.fever = FEVER_TIME; this.board.golden = true; this.fx('fever', W / 2, 320); Log.info('GATE', { event: 'fever', sec: FEVER_TIME }); } }
     }
     feverNeed() { return this.has('fever') ? 4 : 7; }
     onExit(c) {
-      const want = clamp(c.x / LANE_W - .5, 0, LANES - 1), free = [0, 1, 2].filter(l => !this.drops.some(d => d.lane === l)).sort((a, b) => Math.abs(a - want) - Math.abs(b - want));
-      this.drops.push({ item: c.item, lane: free[0], x: c.x, y: FRONT, t: 0 }); this.fx('exit', c.x, c.y);
+      this.drops.push({ item: c.item, x: c.x, y: c.y, vx: c.vx * .5, vy: 40, t: DROP_TTL }); this.fx('exit', c.x, c.y);
     }
     pick(d) {
-      const rest = this.drops.filter(o => o !== d); this.drops = []; this.cardY = CARD_Y0; delete this.groups[d.item.g];
+      const g = d.item.g, rest = [...this.drops.filter(o => o !== d && o.item.g === g), ...this.board.caps.filter(o => o.item.g === g)];
+      this.drops = this.drops.filter(o => o.item.g !== g); this.board.caps = this.board.caps.filter(o => o.item.g !== g); delete this.groups[g];
       this.apply(d.item); this.fx('pick', d.x, d.y, { item: d.item });
       for (const o of rest) { this.fx('fizzle', o.x, o.y); this.gain(1); }
-      Log.info('PICK', { event: 'choose_one', group: d.item.g, lane: d.lane + 1, taken: d.item.id, discarded: rest.map(o => o.item.id).join(',') });
+      Log.info('PICK', { event: 'choose_one', group: g, taken: d.item.id, discarded: rest.map(o => o.item.id).join(',') || 'none' });
     }
     apply(item) {
       const p = this.p, d = CD.ITEM[item.id], v = d.v[item.grade], s0 = p.s, b = { dmg: s0.dmg, rate: s0.rate, weapon: p.weapon, lv: p.lv, hp: p.hp };
@@ -422,7 +434,7 @@
       else if (d.type === 'device') this.board.addEnergy(d.id, v);
       p.picks[d.id] = (p.picks[d.id] || 0) + 1; p.device = this.board.device; this.recalc();
       if (d.id === 'maxHp') this.heal(v); else if (d.id === 'heal') this.heal(v); else if (d.id === 'shield') p.armor = Math.min(6, p.armor + v);
-      else if (d.id === 'bomb') { this.bullets.length = 0; this.fx('nuke', W / 2, H / 2); for (const e of this.enemies.slice()) if (e.y > FRONT) this.damage(e, v * (.6 + .4 * this.stage) * p.s.dmg, { raw: 1 }); }
+      else if (d.id === 'bomb') { this.bullets.length = 0; this.fx('nuke', W / 2, H / 2); for (const e of this.enemies.slice()) if (e.y > 0) this.damage(e, v * (.6 + .4 * this.stage) * p.s.dmg, { raw: 1 }); }
       this.score += 25 * item.grade;
       Log.info('PICK', { id: d.id, grade: item.grade, value: v, weapon: `${b.weapon}→${p.weapon}`, lv: `${b.lv}→${p.lv}`, dmg: `${b.dmg.toFixed(2)}→${p.s.dmg.toFixed(2)}`, rate: `${b.rate.toFixed(2)}→${p.s.rate.toFixed(2)}`, hp: `${b.hp}→${p.hp}` });
     }
@@ -433,14 +445,14 @@
       for (const s of a) {
         s.life -= dt; if (s.life <= 0) { if (s.expl) this.boom(s.x, s.y, s.expl, s.dmg, 1); continue; }
         if (s.homing) {
-          let t = null, bd = 1e9; for (const e of this.enemies) if (!e.dead && e.y > FRONT + 6) { const d = dist2(e.x, e.y - e.h / 2, s.x, s.y); if (d < bd) { bd = d; t = e; } }
+          let t = null, bd = 1e9; for (const e of this.enemies) if (!e.dead && e.y > 14) { const d = dist2(e.x, e.y - e.h / 2, s.x, s.y); if (d < bd) { bd = d; t = e; } }
           if (t) { const c = Math.atan2(s.vy, s.vx), w = Math.atan2(t.y - t.h / 2 - s.y, t.x - s.x), da = Math.atan2(Math.sin(w - c), Math.cos(w - c)), v = Math.hypot(s.vx, s.vy), na = c + clamp(da, -s.homing * dt, s.homing * dt); s.vx = Math.cos(na) * v; s.vy = Math.sin(na) * v; }
         }
         if (s.kind === 'flame') { s.vx *= 1 - 1.5 * dt; s.r += 9 * dt; }
         s.x += s.vx * dt; s.y += s.vy * dt;
-        let gone = s.x < -10 || s.x > W + 10 || s.y < FRONT - 12 || s.y > H + 10;
+        let gone = s.x < -10 || s.x > W + 10 || s.y < -12 || s.y > H + 10;
         if (!gone) for (const e of this.enemies) {
-          if (e.dead || e.y < FRONT + 4 || s.hit.includes(e.uid)) continue;
+          if (e.dead || e.y < 6 || s.hit.includes(e.uid)) continue;
           if (Math.abs(s.x - e.x) > e.w / 2 + s.r || s.y < e.y - e.h - s.r || s.y > e.y + s.r) continue;
           if (s.expl) { this.boom(s.x, s.y, s.expl, s.dmg); gone = true; break; }
           s.hit.push(e.uid); this.damage(e, s.dmg, { x: s.x, y: s.y });
@@ -463,7 +475,7 @@
         }
         if (s.home && s.y < p.y - 20) { const c = Math.atan2(s.vy, s.vx), w = Math.atan2(py - s.y, px - s.x), da = Math.atan2(Math.sin(w - c), Math.cos(w - c)), v = Math.hypot(s.vx, s.vy), na = c + clamp(da, -s.home * dt, s.home * dt); s.vx = Math.cos(na) * v; s.vy = Math.sin(na) * v; }
         s.x += s.vx * dt; s.y += s.vy * dt;
-        if (s.x < -20 || s.x > W + 20 || s.y < FRONT - 20 || s.y > H + 20) continue;
+        if (s.x < -20 || s.x > W + 20 || s.y < -20 || s.y > H + 20) continue;
         const r = s.r * .7; if (p.inv <= 0 && s.x > b.x0 - r && s.x < b.x1 + r && s.y > b.y0 - r && s.y < b.y1 + r) { this.hurt(s.by); this.fx('spark', s.x, s.y); continue; }
         keep.push(s);
       }
@@ -481,7 +493,7 @@
       while (this.drones.length < n) this.drones.push({ x: p.x, y: p.y - 40, cd: this.drones.length * .15 }); this.drones.length = n;
       this.drones.forEach((d, i) => {
         const a = this.t * 1.6 + i / n * 6.283; d.x += (p.x + Math.cos(a) * 30 - d.x) * 8 * dt; d.y += (p.y - 16 + Math.sin(a) * 13 - d.y) * 8 * dt; d.cd -= dt;
-        if (d.cd > 0) return; let t = null, bd = 1e9; for (const e of this.enemies) if (!e.dead && e.y > FRONT + 6) { const q = dist2(e.x, e.y, d.x, d.y); if (q < bd) { bd = q; t = e; } }
+        if (d.cd > 0) return; let t = null, bd = 1e9; for (const e of this.enemies) if (!e.dead && e.y > 14) { const q = dist2(e.x, e.y, d.x, d.y); if (q < bd) { bd = q; t = e; } }
         if (!t) return; d.cd = .62; const g = Math.atan2(t.y - t.h / 2 - d.y, t.x - d.x);
         this.shots.push({ x: d.x, y: d.y, vx: Math.cos(g) * 380, vy: Math.sin(g) * 380, dmg: 6 * p.s.dmg * p.s.droneMul * lvMul(p.lv), life: 1.6, kind: 'drone', pierce: 0, expl: 0, homing: 0, burn: 0, hit: [], lv: 1, r: 2 });
       });
@@ -501,6 +513,6 @@
     }
     takeRoute(id) { this.route = CD.ROUTES[id] ? id : 'safe'; this.startStage(this.stage + 1); }
   }
-  Object.assign(Sim, { ZONE, LANES, LANE_W, CARD_Y0 }); Sim.QUEUE_MAX = QUEUE_MAX;
+  Object.assign(Sim, { ZONE, BUNDLE, FLOOR, DROP_TTL }); Sim.QUEUE_MAX = QUEUE_MAX;
   CD.Sim = Sim;
 })(globalThis.CD = globalThis.CD || {});

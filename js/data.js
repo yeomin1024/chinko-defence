@@ -1,4 +1,4 @@
-// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드
+// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
 // 밸런스 데이터. 수치를 바꾸면 CHANGELOG에 기록하고 `node tests/balance.js`로 전후를 비교할 것.
 (function (CD) {
   'use strict';
@@ -12,10 +12,10 @@
   CD.WEAPONS = {
     pistol:  { name: '권총',       rate: 5,   dmg: 9,   speed: 430, count: 1, spread: .02, life: 1.6, kind: 'shot' },
     mg:      { name: '헤비머신건', rate: 11,  dmg: 6,   speed: 480, count: 1, spread: .07, life: 1.4, kind: 'shot' },
-    shotgun: { name: '산탄총',     rate: 2.3, dmg: 9,   speed: 430, count: 6, spread: .2,  life: .85, kind: 'pellet', pierce: 1, add: 2 },
+    shotgun: { name: '산탄총',     rate: 2.3, dmg: 9,   speed: 430, count: 6, spread: .2,  life: 1.0, kind: 'pellet', pierce: 1, add: 2 },
     rocket:  { name: '로켓 런처',  rate: 1.8, dmg: 30,  speed: 270, count: 1, spread: .01, life: 2.4, kind: 'rocket', expl: 34 },
     laser:   { name: '레이저 건',  rate: 5.5, dmg: 9,   speed: 640, count: 1, spread: 0,   life: 1.1, kind: 'laser', pierce: 99 },
-    flame:   { name: '화염방사기', rate: 18,  dmg: 3.6, speed: 260, count: 1, spread: .13, life: 1.05, kind: 'flame', pierce: 99, burn: 5 },
+    flame:   { name: '화염방사기', rate: 18,  dmg: 3.6, speed: 390, count: 1, spread: .13, life: 1.3, kind: 'flame', pierce: 99, burn: 5 },
     homing:  { name: '추적 미사일', rate: 3.6, dmg: 14, speed: 260, count: 1, spread: .3,  life: 2.6, kind: 'homing', homing: 7 },
   };
 
@@ -103,15 +103,15 @@
   // ── 몬스터 ── cost=웨이브 예산, from=등장 스테이지, hold=멈춰서 쏘는 높이(없으면 끝까지 돌진), shots=공격 후보
   CD.ENEMIES = {
     slime:   { name: '젤리 졸병', hp: 24, spd: 40, w: 20, h: 16, cost: 1, from: 1, ai: 'hop', cd: 3.4, shots: ['spit'], pts: 10 },
-    rifle:   { name: '고블린 소총수', hp: 32, spd: 38, w: 18, h: 28, cost: 2, from: 1, ai: 'walk', hold: [290, 390], cd: 2.4, shots: ['aim1'], pts: 20 },
-    bat:     { name: '폭격 박쥐', hp: 20, spd: 60, w: 26, h: 18, cost: 2, from: 1, ai: 'fly', hold: [270, 380], cd: 2.4, shots: ['drop'], pts: 20 },
-    bomber:  { name: '폭탄 두더지', hp: 40, spd: 32, w: 20, h: 24, cost: 3, from: 2, ai: 'walk', hold: [270, 340], cd: 2.9, shots: ['lob1'], pts: 30 },
-    shield:  { name: '방패병', hp: 46, shield: 60, spd: 28, w: 22, h: 30, cost: 3, from: 2, ai: 'walk', hold: [350, 420], cd: 2.6, shots: ['aim1'], pts: 35 },
-    boar:    { name: '돌격 멧돼지', hp: 60, spd: 40, w: 28, h: 26, cost: 3, from: 2, ai: 'charge', hold: [280, 330], cd: 2.2, shots: ['dash'], pts: 35 },
+    rifle:   { name: '고블린 소총수', hp: 32, spd: 38, w: 18, h: 28, cost: 2, from: 1, ai: 'walk', hold: [190, 310], cd: 2.4, shots: ['aim1'], pts: 20 },
+    bat:     { name: '폭격 박쥐', hp: 20, spd: 60, w: 26, h: 18, cost: 2, from: 1, ai: 'fly', hold: [160, 290], cd: 2.4, shots: ['drop'], pts: 20 },
+    bomber:  { name: '폭탄 두더지', hp: 40, spd: 32, w: 20, h: 24, cost: 3, from: 2, ai: 'walk', hold: [170, 260], cd: 2.9, shots: ['lob1'], pts: 30 },
+    shield:  { name: '방패병', hp: 46, shield: 60, spd: 28, w: 22, h: 30, cost: 3, from: 2, ai: 'walk', hold: [280, 360], cd: 2.6, shots: ['aim1'], pts: 35 },
+    boar:    { name: '돌격 멧돼지', hp: 60, spd: 40, w: 28, h: 26, cost: 3, from: 2, ai: 'charge', hold: [180, 240], cd: 2.2, shots: ['dash'], pts: 35 },
     split:   { name: '분열 젤리', hp: 56, spd: 34, w: 26, h: 22, cost: 3, from: 3, ai: 'hop', cd: 3, shots: ['spit'], pts: 35 },
-    mage:    { name: '부유 주술사', hp: 48, spd: 34, w: 22, h: 32, cost: 4, from: 3, ai: 'fly', hold: [265, 330], cd: 3.2, shots: ['orb1'], pts: 45 },
-    sniper:  { name: '해골 저격수', hp: 40, spd: 34, w: 18, h: 32, cost: 4, from: 3, ai: 'walk', hold: [255, 290], cd: 3.6, shots: ['snipe'], pts: 45 },
-    tank:    { name: '깡통 전차', hp: 150, spd: 24, w: 40, h: 34, cost: 6, from: 4, ai: 'walk', hold: [270, 320], cd: 2.6, shots: ['lob2', 'aim3'], pts: 80 },
+    mage:    { name: '부유 주술사', hp: 48, spd: 34, w: 22, h: 32, cost: 4, from: 3, ai: 'fly', hold: [150, 230], cd: 3.2, shots: ['orb1'], pts: 45 },
+    sniper:  { name: '해골 저격수', hp: 40, spd: 34, w: 18, h: 32, cost: 4, from: 3, ai: 'walk', hold: [120, 180], cd: 3.6, shots: ['snipe'], pts: 45 },
+    tank:    { name: '깡통 전차', hp: 150, spd: 24, w: 40, h: 34, cost: 6, from: 4, ai: 'walk', hold: [160, 230], cd: 2.6, shots: ['lob2', 'aim3'], pts: 80 },
   };
   CD.MIDS = {
     golem:  { name: '벽돌 골렘', hp: 620, spd: 34, w: 56, h: 56, ai: 'walk', cd: 1.9, shots: ['lob3', 'wave', 'aim3'], pts: 400 },

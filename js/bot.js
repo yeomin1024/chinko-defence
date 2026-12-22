@@ -7,8 +7,8 @@
     const score = i => { const D = CD.ITEM[i.id]; return i.grade * 10 + (D.type === 'device' ? -8 : D.type === 'stat' ? 3 : i.id === 'heal' ? (p.hp < 3 ? 25 : p.hp < p.s.maxHp ? 4 : -9) : 0); };
     let tx = p.x, best = null;
     for (const d of sim.drops) if (!best || score(d.item) > score(best.item)) best = d;
-    if (best && sim.cardY > 330) tx = CD.clamp(p.x, best.lane * S.LANE_W + 12, (best.lane + 1) * S.LANE_W - 12);
-    else { let e = null, q = -1e9; for (const x of sim.enemies) { const v = x.y - Math.abs(x.x - p.x) * .7 + (x.boss ? 60 : 0); if (x.y > CD.FRONT + 10 && x.y < p.y - 30 && v > q) { q = v; e = x; } } if (e) tx = e.x; }
+    if (best && best.y > 440) tx = best.x;
+    else { let e = null, q = -1e9; for (const x of sim.enemies) { const v = x.y - Math.abs(x.x - p.x) * .7 + (x.boss ? 60 : 0); if (x.y > 14 && x.y < p.y - 30 && v > q) { q = v; e = x; } } if (e) tx = e.x; }
     const py = p.y - 14, danger = x => {
       let s = 0;
       for (const b of sim.bullets) { if (b.boom) { if (Math.hypot(b.tx - x, b.ty - py) < b.boom + 10) s += 1.3; continue; } for (let t = .04; t < .6; t += .08) if (Math.abs(b.x + b.vx * t - x) < 13 && Math.abs(b.y + b.vy * t - py) < 17) s += 1.2 - t; }

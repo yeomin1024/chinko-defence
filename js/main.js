@@ -1,4 +1,4 @@
-// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드
+// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
 // 입력, 고정 시간 루프, DOM UI, 저장(localStorage). 게임 규칙은 sim.js에만 둔다.
 (function (CD) {
   'use strict';
@@ -42,13 +42,14 @@
   const release = () => { keys.clear(); drag.id = ctl.id = null; drag.dx = drag.dy = 0; };
   addEventListener('blur', () => { release(); if (state === 'play') pause(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pause(true); });
-  // 터치/마우스: 파칭코 보드 위에서 시작하면 장치 조작, 그 밖에서는 어디든 드래그로 이동(손가락을 떼도 제자리).
+  // 터치/마우스: 캡슐이 봉 사이에 있을 때 봉 구역에서 시작하면 장치 조작, 그 밖에서는 어디든 드래그로 이동(손가락을 떼도 제자리).
   // 손가락마다 따로 추적하므로 한 손으로 움직이며 다른 손으로 파칭코를 조작할 수 있다.
   const DRAG_GAIN = 1.35, cab = $('cab'), at = e => { const r = cv.getBoundingClientRect(), k = CD.W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
   cab.addEventListener('pointerdown', e => {
     if (state !== 'play' || e.target.closest('button,pre')) return;
     e.preventDefault(); const q = at(e);
-    if (q.y < CD.FRONT && sim.board.energy > 0 && ctl.id === null) { ctl.id = e.pointerId; ctl.x = q.x; ctl.y = q.y; } else if (drag.id === null) { drag.id = e.pointerId; drag.x = q.x; drag.y = q.y; }
+    const B = CD.Board, onPegs = q.y > B.Y0 - 16 && q.y < B.Y1 + 8;
+    if (onPegs && sim.board.busy && sim.board.energy > 0 && ctl.id === null) { ctl.id = e.pointerId; ctl.x = q.x; ctl.y = q.y; } else if (drag.id === null) { drag.id = e.pointerId; drag.x = q.x; drag.y = q.y; }
   });
   addEventListener('pointermove', e => { if (e.pointerId !== drag.id && e.pointerId !== ctl.id) return; const q = at(e); if (e.pointerId === ctl.id) { ctl.x = q.x; ctl.y = q.y; } else { drag.dx += (q.x - drag.x) * DRAG_GAIN; drag.dy += (q.y - drag.y) * DRAG_GAIN; drag.x = q.x; drag.y = q.y; } });
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (e.pointerId === drag.id) drag.id = null; if (e.pointerId === ctl.id) ctl.id = null; });
@@ -83,7 +84,7 @@
   function hud() {
     if (demo) return;
     const p = sim.p, e = Math.ceil(p.energy);
-    put('arms', [e, p.device].join(), () => [h('b', {}, CD.DEVICES[p.device] + ' ' + e + '초'), h('div', { cls: 'bar' }, h('i', { css: `width:${e / CD.Board.DEVICE_MAX * 100}%` })), h('span', {}, e ? '보드를 눌러 조작' : '보라색 아이템 필요')]);
+    put('arms', [e, p.device].join(), () => [h('b', {}, CD.DEVICES[p.device] + ' ' + e + '초'), h('div', { cls: 'bar' }, h('i', { css: `width:${e / CD.Board.DEVICE_MAX * 100}%` })), h('span', {}, e ? '봉 구역을 눌러 조작' : '보라색 아이템 필요')]);
     put('build', JSON.stringify(p.picks) + sim.relics + p.s.syn.map(s => s.id), () => { const a = build(); return a.length ? a : h('p', {}, '획득한 강화가 여기에 쌓입니다.'); });
   }
   const build = () => [...sim.p.s.syn.map(s => h('span', { cls: 's', title: s.need }, s.name)), ...sim.relics.map(r => h('span', { cls: 'r', title: CD.RELIC[r].desc }, CD.RELIC[r].name)), ...Object.entries(sim.p.picks).filter(([k]) => CD.ITEM[k].type === 'stat').map(([k, n]) => h('span', { title: CD.ITEM[k].name + ' ' + n + '개' }, pic(S.icon(k)), CD.ITEM[k].s, n > 1 ? h('i', {}, n) : null))];
@@ -103,9 +104,9 @@
     }));
     const r = store.run, dl = store.daily && store.daily.date === today() ? ` (최고 ${store.daily.score.toLocaleString('ko-KR')})` : '';
     layer('title', h('div', {}, h('h1', {}, '파칭코', h('br'), '디펜스'),
-      h('p', {}, '드래그로 움직이며 몬스터를 막고, 파칭코에서 내려온 전리품 셋 중 하나를 고르세요.'), chars,
+      h('p', {}, '드래그로 움직이며 몬스터를 막고, 봉을 타고 떨어지는 전리품 셋 중 하나를 골라 먹으세요.'), chars,
       h('div', { cls: 'row2' }, r ? btn(`이어하기 · 스테이지 ${r.stage}`, () => begin({ save: r }), 'go', { 'data-focus': 1 }) : null, btn(r ? '새 게임' : '게임 시작', () => begin({}), r ? '' : 'go', r ? {} : { 'data-focus': 1 }), btn('오늘의 도전' + dl, () => begin({ seed: CD.hashSeed(today()), daily: true })), btn(`강화 상점 · 구슬 ${Math.floor(store.coins)}`, shop), btn('도움말', () => help(title))),
-      h('div', { cls: 'keys' }, K('드래그', '이동'), K('보드 누르기', '파칭코 조작'), h('span', {}, store.best ? `최고 점수 ${store.best.toLocaleString('ko-KR')}` : '공격은 자동'))));
+      h('div', { cls: 'keys' }, K('드래그', '이동'), K('봉 구역 누르기', '파칭코 조작'), h('span', {}, store.best ? `최고 점수 ${store.best.toLocaleString('ko-KR')}` : '공격은 자동'))));
   }
   function begin(o) {
     A.init(); A.playing = true; A.intensity = 1; daily = !!o.daily; seenWin = !!(o.save && o.save.stage > 5); demo = false; $('cab').className = ''; rd.parts.length = 0; rd.banner = null; acc = 0; release();
@@ -142,7 +143,7 @@
   function help(back) {
     const D = (a, b) => [h('dt', {}, a), h('dd', {}, b)], cat = (id, t) => h('div', {}, pic(S.capsule(id)), h('b', { css: 'color:' + CD.CATS[CD.ITEM[id].cat].lit }, CD.CATS[CD.ITEM[id].cat].name), h('span', {}, t));
     layer('mid', h('h2', {}, '노는 법'),
-      h('dl', {}, D('이동', '화면 아무 곳이나 드래그. 손가락이 캐릭터를 가리지 않게 아래쪽을 쓰면 편합니다'), D('공격', '자동. 적과 세로줄을 맞추면 맞습니다'), D('전리품', '카드 세 장이 나란히 내려옵니다. 서 있는 칸의 한 장만 얻고 나머지는 부서집니다'), D('파칭코', '조작 시간이 남아 있을 때 보드를 누르거나 문지르기'), D('구간', '초록 +1, 금색 +2, 분홍은 다른 아이템으로 변신하며 +1. 9초마다 위치가 바뀌고, 7번 지나면 피버'), D('키보드', 'WASD 이동, 화살표 파칭코, P 일시정지, M 소리, L 로그')),
+      h('dl', {}, D('이동', '화면 아무 곳이나 드래그. 손가락이 캐릭터를 가리지 않게 아래쪽을 쓰면 편합니다'), D('공격', '자동. 적과 세로줄을 맞추면 맞습니다'), D('전리품', '세 개가 봉에 튕기며 떨어집니다. 하나를 먹으면 나머지는 사라지니 골라서 드세요'), D('파칭코', '조작 시간이 남아 있고 캡슐이 떨어질 때 봉 구역을 누르거나 문지르기'), D('구간', '초록 +1, 금색 +2, 분홍은 다른 아이템으로 변신하며 +1. 9초마다 위치가 바뀌고, 7번 지나면 피버'), D('키보드', 'WASD 이동, 화살표 파칭코, P 일시정지, M 소리, L 로그')),
       h('div', { cls: 'cats' }, cat('mg', '네모, 빨강'), cat('rate', '동그라미, 파랑'), cat('heal', '육각형, 초록'), cat('magnet', '마름모, 보라')), btn('돌아가기', back, 'go', { 'data-focus': 1 }));
   }
   function pause(on) {
