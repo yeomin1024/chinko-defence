@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<!-- VERSION: v1.0.0 — 2026-12-22 — 최초 구현 (변경 이력: CHANGELOG.md) -->
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>파칭코 디펜스</title>
+<meta name="claude:search" content="픽셀 아트 2D 로그라이크 런앤건 게임. 왼쪽의 플레이어가 자동으로 총을 쏘며 오른쪽에서 몰려오는 몬스터와 보스를 막고, 전리품이 파칭코 핀을 타고 떨어지면 셋 중 하나를 골라 먹어 강해진다. 메탈슬러그풍 슈팅과 파칭코, 플링코를 섞은 붉은 오락기 화면. Pachinko roguelite shooter, run and gun, WASD.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<main id="cab">
+  <div id="screen">
+    <canvas id="game" width="1280" height="720" aria-label="파칭코 디펜스 게임 화면"></canvas>
+    <div id="touch" hidden>
+      <div><button data-k="left">◀</button><button data-k="right">▶</button></div>
+      <div><button data-k="up">▲</button><button data-k="down">▼</button><button data-k="jump">점프</button></div>
+    </div>
+  </div>
+  <section id="hud" aria-label="상태">
+    <div id="arms"></div>
+    <div id="picks"></div>
+    <div id="build"></div>
+    <nav>
+      <button id="bPause" title="일시정지 (P)">일시정지</button>
+      <button id="bMute" title="소리 (M)">소리 켬</button>
+      <button id="bFull" title="전체 화면 (F)">전체 화면</button>
+    </nav>
+  </section>
+  <div id="over" class="layer" role="dialog" aria-live="polite"></div>
+  <pre id="log" hidden></pre>
+</main>
+<script src="js/core.js"></script>
+<script src="js/data.js"></script>
+<script src="js/pachinko.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/bot.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/sprites.js"></script>
+<script src="js/render.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
