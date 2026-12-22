@@ -1,4 +1,4 @@
-// VERSION: v1.0.0 — 2026-12-22 — 봇 난이도 측정: node tests/balance.js [판수] [캐릭터] [실력0~1]
+// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드: node tests/balance.js [판수] [캐릭터] [실력0~1]
 const CD = require('./load.js');
 const N = +process.argv[2] || 20, char = process.argv[3] || 'hana', skill = process.argv[4] === undefined ? 1 : +process.argv[4];
 const meta = process.argv[5] ? JSON.parse(process.argv[5]) : {};

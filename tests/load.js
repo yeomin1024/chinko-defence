@@ -1,4 +1,4 @@
-// VERSION: v1.0.0 — 2026-12-22 — 테스트 공용 로더
+// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드
 for (const f of ['core', 'data', 'pachinko', 'sim', 'bot']) require('../js/' + f + '.js');
 const CD = globalThis.CD;
 CD.Log.level = process.env.LOG || 'WARN';

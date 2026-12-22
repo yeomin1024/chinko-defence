@@ -1,4 +1,4 @@
-// VERSION: v1.0.0 — 2026-12-22 — 최초 구현
+// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드
 // 입력, 고정 시간 루프, DOM UI, 저장(localStorage). 게임 규칙은 sim.js에만 둔다.
 (function (CD) {
   'use strict';
@@ -12,6 +12,7 @@
       if (!Number.isFinite(store.coins)) store.coins = 0;
       if (!Array.isArray(store.unlocked)) store.unlocked = ['hana'];
       if (!CD.CHARS[store.char]) store.char = 'hana';
+      if (store.run && Array.isArray(store.run.relics)) store.run.relics = store.run.relics.filter(r => CD.RELIC[r]);   // v2에서 없어진 유물(욕심쟁이 장갑) 제거
       if (store.run && !CD.Sim.validSave(store.run)) { Log.warn('SAVE', { reason: '저장된_판이_손상됨', next: '이어하기_비활성화' }); store.run = null; }
     }
   } catch (e) { Log.warn('SAVE', { stage: 'load', error: e.message, next: '기본값으로_시작' }); }
@@ -22,40 +23,40 @@
 
   const cv = $('game'), rd = new CD.Renderer(cv), over = $('over'); let sim, demo = true, paused = false, state = 'title', mem = {}, daily = false, seenWin = false, slow = 0;
   A.muted = !!store.muted;
-  const keys = new Set(); let jumpQ = false, mouse = { x: 114, y: 150, down: false }, acc = 0, last = 0, hudT = 0;
+  const keys = new Set(); const drag = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, ctl = { id: null, x: 180, y: 140 }; let acc = 0, last = 0, hudT = 0;
 
   // ── 입력: e.code를 써서 한글 입력 상태에서도 WASD가 동작한다 ──
-  const MAP = { KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down', Space: 'jump', ArrowLeft: 'cl', ArrowRight: 'cr', ArrowUp: 'cu', ArrowDown: 'cd' };
+  const MAP = { KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down', ArrowLeft: 'cl', ArrowRight: 'cr', ArrowUp: 'cu', ArrowDown: 'cd' };
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyL') { $('log').hidden = !$('log').hidden; showLog(); return; }
     if (e.code === 'KeyM') return toggleMute();
     if (e.code === 'KeyF' && !e.repeat) return full();
     if (state === 'play' || state === 'pause') { if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) { e.preventDefault(); return pause(state === 'play'); } }
-    if (state === 'play') { const k = MAP[e.code]; if (k) { e.preventDefault(); if (k === 'jump' && !e.repeat) jumpQ = true; keys.add(k); } return; }
-    // 점프 연타가 보상 카드나 재도전 버튼을 눌러버리지 않게 막는다
+    if (state === 'play') { const k = MAP[e.code]; if (k) { e.preventDefault(); keys.add(k); } else if (e.code === 'Space') e.preventDefault(); return; }
+    // 스페이스바 연타가 보상 카드나 재도전 버튼을 눌러버리지 않게 막는다
     if (e.code === 'Space' && (state === 'choose' || state === 'over')) { e.preventDefault(); return; }
     const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code]; if (n !== undefined && !e.repeat) { const b = over.querySelectorAll('.card')[n]; if (b) b.click(); }
   });
   addEventListener('keyup', e => { if (e.code === 'Space' && (state === 'choose' || state === 'over')) e.preventDefault(); const k = MAP[e.code]; if (k) keys.delete(k); });
-  const release = () => { keys.clear(); mouse.down = false; jumpQ = false; };
+  const release = () => { keys.clear(); drag.id = ctl.id = null; drag.dx = drag.dy = 0; };
   addEventListener('blur', () => { release(); if (state === 'play') pause(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pause(true); });
-  const pos = e => { const r = cv.getBoundingClientRect(); mouse.x = (e.clientX - r.left) / r.width * CD.W; mouse.y = (e.clientY - r.top) / r.height * CD.H; };
-  cv.addEventListener('pointermove', pos);
-  cv.addEventListener('pointerdown', e => { pos(e); mouse.down = true; try { cv.setPointerCapture(e.pointerId); } catch (_) { /* 합성 이벤트 */ } e.preventDefault(); });
-  for (const t of ['pointerup', 'pointercancel']) cv.addEventListener(t, () => { mouse.down = false; });
-  cv.addEventListener('contextmenu', e => e.preventDefault());
-  if (matchMedia('(pointer: coarse)').matches) $('touch').hidden = false;
-  for (const b of document.querySelectorAll('#touch button')) {
-    b.addEventListener('pointerdown', e => { e.preventDefault(); if (b.dataset.k === 'jump') jumpQ = true; keys.add(b.dataset.k); });
-    for (const t of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(t, () => keys.delete(b.dataset.k));
-  }
+  // 터치/마우스: 파칭코 보드 위에서 시작하면 장치 조작, 그 밖에서는 어디든 드래그로 이동(손가락을 떼도 제자리).
+  // 손가락마다 따로 추적하므로 한 손으로 움직이며 다른 손으로 파칭코를 조작할 수 있다.
+  const DRAG_GAIN = 1.35, cab = $('cab'), at = e => { const r = cv.getBoundingClientRect(), k = CD.W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
+  cab.addEventListener('pointerdown', e => {
+    if (state !== 'play' || e.target.closest('button,pre')) return;
+    e.preventDefault(); const q = at(e);
+    if (q.y < CD.FRONT && sim.board.energy > 0 && ctl.id === null) { ctl.id = e.pointerId; ctl.x = q.x; ctl.y = q.y; } else if (drag.id === null) { drag.id = e.pointerId; drag.x = q.x; drag.y = q.y; }
+  });
+  addEventListener('pointermove', e => { if (e.pointerId !== drag.id && e.pointerId !== ctl.id) return; const q = at(e); if (e.pointerId === ctl.id) { ctl.x = q.x; ctl.y = q.y; } else { drag.dx += (q.x - drag.x) * DRAG_GAIN; drag.dy += (q.y - drag.y) * DRAG_GAIN; drag.x = q.x; drag.y = q.y; } });
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (e.pointerId === drag.id) drag.id = null; if (e.pointerId === ctl.id) ctl.id = null; });
+  cab.addEventListener('contextmenu', e => e.preventDefault());
   function readInput(dt) {
-    const arrows = keys.has('cl') || keys.has('cr') || keys.has('cu') || keys.has('cd');
-    if (arrows) { const c = sim.board.cur, v = 190 * dt; mouse.x = CD.clamp(c.x + ((keys.has('cr') ? 1 : 0) - (keys.has('cl') ? 1 : 0)) * v, 20, 208); mouse.y = CD.clamp(c.y + ((keys.has('cd') ? 1 : 0) - (keys.has('cu') ? 1 : 0)) * v, 50, 192); }
-    const inside = mouse.x < 226 && mouse.y < 214, cur = { on: arrows || (mouse.down && inside) }; if (arrows || inside) { cur.x = mouse.x; cur.y = mouse.y; }
-    const i = { left: keys.has('left'), right: keys.has('right'), up: keys.has('up'), down: keys.has('down'), jump: jumpQ, jumpHeld: keys.has('jump'), cur }; jumpQ = false; return i;
+    const arrows = keys.has('cl') || keys.has('cr') || keys.has('cu') || keys.has('cd'), cur = { on: arrows || ctl.id !== null };
+    if (arrows) { const c = sim.board.cur, v = 330 * dt; cur.x = c.x + ((keys.has('cr') ? 1 : 0) - (keys.has('cl') ? 1 : 0)) * v; cur.y = c.y + ((keys.has('cd') ? 1 : 0) - (keys.has('cu') ? 1 : 0)) * v; } else if (cur.on) { cur.x = ctl.x; cur.y = ctl.y; }
+    const i = { left: keys.has('left'), right: keys.has('right'), up: keys.has('up'), down: keys.has('down'), dx: drag.dx, dy: drag.dy, cur }; drag.dx = drag.dy = 0; return i;
   }
 
   // ── 메인 루프 ──
@@ -82,15 +83,13 @@
   function hud() {
     if (demo) return;
     const p = sim.p, e = Math.ceil(p.energy);
-    put('arms', [p.weapon, p.lv, e, p.device].join(), () => [h('div', { cls: 'row' }, h('b', {}, CD.WEAPONS[p.weapon].name), h('b', {}, 'Lv.' + p.lv)), h('div', { cls: 'row', css: 'margin-top:8px;font-size:13px' }, h('span', {}, '파칭코 ' + CD.DEVICES[p.device]), h('strong', {}, e + '초')), h('div', { cls: 'bar' }, h('i', { css: `width:${e / CD.Board.DEVICE_MAX * 100}%` })), h('p', {}, e ? '화살표 또는 마우스 누르기' : '장치를 주우면 조작 가능')]);
-    // 지금 고를 수 있는 묶음: 바닥에 떨어진 것 → 보드 안 → 날아오는 중 순서
-    const src = [...sim.drops.map(d => [d.item, '바닥']), ...sim.board.caps.map(c => [c.item, '낙하 중'])], g = src.length ? src[0][0].g : null, list = src.filter(x => x[0].g === g), wait = new Set([...sim.waiting, ...sim.flying].map(w => w.g)).size;
-    put('picks', list.map(([i, w]) => i.id + i.grade + w).join() + wait + p.weapon, () => { const out = list.map(([i, w]) => { const D = CD.ITEM[i.id], G = CD.GRADES[i.grade]; return h('div', { cls: 'pick' }, pic(S.capsule(i.id, i.grade)), h('div', {}, h('b', {}, D.name), ' ', h('em', { css: 'background:' + G.col }, G.name)), h('div', {}, D.desc(D.v[i.grade], p))); }); while (out.length < 3) out.push(h('div', { cls: 'pick off' }, !out.length ? (wait ? '전리품 도착 중' : '몬스터를 처치하면 전리품이 나옵니다') : wait && out.length === 2 ? `대기 묶음 ${wait}개` : '')); return out; });
-    put('build', JSON.stringify(p.picks) + sim.relics + p.s.syn.map(s => s.id), () => { const a = [...p.s.syn.map(s => h('span', { cls: 's', title: s.need }, s.name)), ...sim.relics.map(r => h('span', { cls: 'r', title: CD.RELIC[r].desc }, CD.RELIC[r].name)), ...Object.entries(p.picks).filter(([k]) => CD.ITEM[k].type === 'stat').map(([k, n]) => h('span', { title: CD.ITEM[k].name + ' ' + n + '개' }, pic(S.icon(k)), n > 1 ? h('i', {}, n) : null))]; return a.length ? a : h('p', {}, '획득한 강화가 여기에 쌓입니다.'); });
+    put('arms', [e, p.device].join(), () => [h('b', {}, CD.DEVICES[p.device] + ' ' + e + '초'), h('div', { cls: 'bar' }, h('i', { css: `width:${e / CD.Board.DEVICE_MAX * 100}%` })), h('span', {}, e ? '보드를 눌러 조작' : '보라색 아이템 필요')]);
+    put('build', JSON.stringify(p.picks) + sim.relics + p.s.syn.map(s => s.id), () => { const a = build(); return a.length ? a : h('p', {}, '획득한 강화가 여기에 쌓입니다.'); });
   }
+  const build = () => [...sim.p.s.syn.map(s => h('span', { cls: 's', title: s.need }, s.name)), ...sim.relics.map(r => h('span', { cls: 'r', title: CD.RELIC[r].desc }, CD.RELIC[r].name)), ...Object.entries(sim.p.picks).filter(([k]) => CD.ITEM[k].type === 'stat').map(([k, n]) => h('span', { title: CD.ITEM[k].name + ' ' + n + '개' }, pic(S.icon(k)), CD.ITEM[k].s, n > 1 ? h('i', {}, n) : null))];
 
   // ── 화면(레이어) ──
-  function layer(cls, ...kids) { over.className = 'layer on ' + (cls || ''); over.replaceChildren(...kids); over.scrollTop = 0; const f = over.querySelector('[data-focus]'); if (f) f.focus({ preventScroll: true }); }
+  function layer(cls, ...kids) { over.className = 'layer on ' + (cls || ''); over.replaceChildren(...kids.filter(Boolean)); over.scrollTop = 0; const f = over.querySelector('[data-focus]'); if (f) f.focus({ preventScroll: true }); }
   const hide = () => { over.className = 'layer'; over.replaceChildren(); if (document.activeElement) document.activeElement.blur(); };
   const btn = (t, on, cls, extra) => h('button', { on: () => { A.init(); A.play('ui'); on(); }, ...(cls ? { cls } : {}), ...extra }, t);
   const K = (k, t) => h('span', {}, h('kbd', {}, k), ' ' + t);
@@ -100,16 +99,16 @@
     state = 'title'; paused = false; A.playing = false; if (!demo) startDemo();
     const chars = h('div', { cls: 'chars' }, Object.entries(CD.CHARS).map(([id, c]) => {
       const own = store.unlocked.includes(id), b = btn('', () => { if (own) store.char = id; else if (store.coins >= c.cost) { store.coins -= c.cost; store.unlocked.push(id); store.char = id; } else return; persist(); title(); }, '', { 'aria-pressed': String(store.char === id) });
-      if (!own && store.coins < c.cost) b.disabled = true; b.append(pic(S.hero(id, 'idle', 0)), h('b', {}, c.name), h('span', {}, own ? c.desc : `구슬 ${c.cost}개로 해금`)); return b;
+      if (!own && store.coins < c.cost) b.disabled = true; b.append(pic(S.hero(id, 1, 0)), h('b', {}, c.name), h('span', {}, own ? c.desc : `구슬 ${c.cost}개로 해금`)); return b;
     }));
     const r = store.run, dl = store.daily && store.daily.date === today() ? ` (최고 ${store.daily.score.toLocaleString('ko-KR')})` : '';
     layer('title', h('div', {}, h('h1', {}, '파칭코', h('br'), '디펜스'),
-      h('p', {}, '몰려오는 몬스터를 쏘고, 파칭코를 타고 내려온 전리품 셋 중 하나를 골라 먹으세요.'), chars,
-      h('div', { cls: 'row2', css: 'justify-content:flex-start' }, r ? btn(`이어하기 · 스테이지 ${r.stage}`, () => begin({ save: r }), 'go', { 'data-focus': 1 }) : null, btn(r ? '새 게임' : '게임 시작', () => begin({}), r ? '' : 'go', r ? {} : { 'data-focus': 1 }), btn('오늘의 도전' + dl, () => begin({ seed: CD.hashSeed(today()), daily: true })), btn(`강화 상점 · 구슬 ${Math.floor(store.coins)}`, shop), btn('도움말', () => help(title))),
-      h('div', { cls: 'keys' }, K('WASD', '이동, 위 조준, 숙이기'), K('Space', '점프'), K('화살표/마우스', '파칭코 조작'), h('span', {}, store.best ? `최고 점수 ${store.best.toLocaleString('ko-KR')}` : '공격은 자동'))));
+      h('p', {}, '드래그로 움직이며 몬스터를 막고, 파칭코에서 내려온 전리품 셋 중 하나를 고르세요.'), chars,
+      h('div', { cls: 'row2' }, r ? btn(`이어하기 · 스테이지 ${r.stage}`, () => begin({ save: r }), 'go', { 'data-focus': 1 }) : null, btn(r ? '새 게임' : '게임 시작', () => begin({}), r ? '' : 'go', r ? {} : { 'data-focus': 1 }), btn('오늘의 도전' + dl, () => begin({ seed: CD.hashSeed(today()), daily: true })), btn(`강화 상점 · 구슬 ${Math.floor(store.coins)}`, shop), btn('도움말', () => help(title))),
+      h('div', { cls: 'keys' }, K('드래그', '이동'), K('보드 누르기', '파칭코 조작'), h('span', {}, store.best ? `최고 점수 ${store.best.toLocaleString('ko-KR')}` : '공격은 자동'))));
   }
   function begin(o) {
-    A.init(); A.playing = true; A.intensity = 1; daily = !!o.daily; seenWin = !!(o.save && o.save.stage > 5); demo = false; $('cab').className = ''; rd.parts.length = 0; rd.banner = null; acc = 0; release(); mouse.x = 114; mouse.y = 150;
+    A.init(); A.playing = true; A.intensity = 1; daily = !!o.daily; seenWin = !!(o.save && o.save.stage > 5); demo = false; $('cab').className = ''; rd.parts.length = 0; rd.banner = null; acc = 0; release();
     if (!o.save) store.runs++;
     if (o.save && o.save.daily) daily = true;
     const seed = o.save ? o.save.seed : o.seed !== undefined ? o.seed : (Math.random() * 4294967296) >>> 0;
@@ -122,7 +121,7 @@
   }
   function relic() {
     if (!sim.relicPick.length) return route();
-    layer('mid', h('h2', {}, '유물을 하나 고르세요'), h('div', { cls: 'cards' }, sim.relicPick.map((id, i) => { const b = btn('', () => { sim.takeRelic(id); route(); }, 'card', i ? {} : { 'data-focus': 1 }); b.append(h('kbd', {}, i + 1), h('b', {}, CD.RELIC[id].name), h('small', {}, CD.RELIC[id].desc)); return b; })), h('p', {}, '숫자 키 1~3으로도 고를 수 있습니다.'));
+    layer('mid', h('h2', {}, '유물을 하나 고르세요'), h('div', { cls: 'cards' }, sim.relicPick.map((id, i) => { const b = btn('', () => { sim.takeRelic(id); route(); }, 'card', i ? {} : { 'data-focus': 1 }); b.append(h('kbd', {}, i + 1), h('b', {}, CD.RELIC[id].name), h('small', {}, CD.RELIC[id].desc)); return b; })), null);
   }
   function route() {
     const nx = CD.STAGES[sim.stage % CD.STAGES.length];
@@ -141,12 +140,13 @@
     state = 'shop'; layer('mid', h('h2', {}, `강화 상점 · 구슬 ${Math.floor(store.coins)}`), h('p', {}, '모든 판에 영구 적용됩니다. 오늘의 도전에는 적용되지 않습니다.'), h('div', { cls: 'shop' }, CD.META.map(m => { const l = store.meta[m.id] | 0, cost = m.cost[l], b = btn('', () => { if (l >= m.max || store.coins < cost) return; store.coins -= cost; store.meta[m.id] = l + 1; Log.info('SHOP', { id: m.id, level: `${l}→${l + 1}`, cost, coins_left: store.coins }); persist(); shop(); }); if (l >= m.max || store.coins < cost) b.disabled = true; b.append(h('b', {}, m.name), h('em', {}, l >= m.max ? '완료' : cost), h('span', {}, `${m.desc} (${l}/${m.max})`)); return b; })), btn('타이틀로', title, 'go'));
   }
   function help(back) {
-    const D = (a, b) => [h('dt', {}, h('kbd', {}, a)), h('dd', {}, b)];
-    layer('mid', h('h2', {}, '노는 법'), h('dl', {}, D('A / D', '좌우 이동'), D('W', '위 대각선 조준. 날아다니는 적을 노릴 때'), D('S', '숙여서 높은 공격 피하기. 공중에서는 아래 조준과 빠른 낙하, 발판 위에서는 Space와 함께 내려오기'), D('Space', '점프. 길게 누르면 높이'), D('화살표 / 마우스', '파칭코 장치 조작. 남은 시간은 보드에 전리품이 있을 때만 줄어듭니다'), D('P / M / F', '일시정지 / 소리 / 전체 화면'), D('L', '동작 로그 보기')),
-      h('p', {}, '초록 구간은 등급 +1, 금색은 +2, 분홍은 다른 아이템으로 변신하며 +1입니다. 보드 위쪽 막대가 다 닳으면 구간 위치가 바뀝니다. 구간을 7번 지나면 피버가 터집니다.'), btn('돌아가기', back, 'go', { 'data-focus': 1 }));
+    const D = (a, b) => [h('dt', {}, a), h('dd', {}, b)], cat = (id, t) => h('div', {}, pic(S.capsule(id)), h('b', { css: 'color:' + CD.CATS[CD.ITEM[id].cat].lit }, CD.CATS[CD.ITEM[id].cat].name), h('span', {}, t));
+    layer('mid', h('h2', {}, '노는 법'),
+      h('dl', {}, D('이동', '화면 아무 곳이나 드래그. 손가락이 캐릭터를 가리지 않게 아래쪽을 쓰면 편합니다'), D('공격', '자동. 적과 세로줄을 맞추면 맞습니다'), D('전리품', '카드 세 장이 나란히 내려옵니다. 서 있는 칸의 한 장만 얻고 나머지는 부서집니다'), D('파칭코', '조작 시간이 남아 있을 때 보드를 누르거나 문지르기'), D('구간', '초록 +1, 금색 +2, 분홍은 다른 아이템으로 변신하며 +1. 9초마다 위치가 바뀌고, 7번 지나면 피버'), D('키보드', 'WASD 이동, 화살표 파칭코, P 일시정지, M 소리, L 로그')),
+      h('div', { cls: 'cats' }, cat('mg', '네모, 빨강'), cat('rate', '동그라미, 파랑'), cat('heal', '육각형, 초록'), cat('magnet', '마름모, 보라')), btn('돌아가기', back, 'go', { 'data-focus': 1 }));
   }
   function pause(on) {
-    if (on) { if (sim.over || sim.mode === 'choose') return; state = 'pause'; paused = true; A.playing = false; release(); layer('mid', h('h2', {}, '일시정지'), h('div', { cls: 'row2' }, btn('계속하기', () => pause(false), 'go', { 'data-focus': 1 }), btn('도움말', () => help(() => pause(true))), btn('타이틀로', title)), h('p', {}, `타이틀로 나가도 스테이지 ${sim.stage} 처음부터 이어할 수 있습니다.`)); }
+    if (on) { if (sim.over || sim.mode === 'choose') return; state = 'pause'; paused = true; A.playing = false; release(); layer('mid', h('h2', {}, '일시정지'), h('div', { cls: 'row2' }, btn('계속하기', () => pause(false), 'go', { 'data-focus': 1 }), btn('도움말', () => help(() => pause(true))), btn('타이틀로', title)), h('div', { cls: 'chips' }, build()), h('p', {}, `타이틀로 나가도 스테이지 ${sim.stage} 처음부터 이어할 수 있습니다.`)); }
     else { state = 'play'; paused = false; A.playing = true; hide(); }
   }
   function toggleMute() { A.init(); A.mute(!A.muted); store.muted = A.muted; persist(); label(); }

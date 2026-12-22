@@ -4,7 +4,7 @@ for (let s = S0; s < S0 + N; s++) {
   let cur = null, t0 = 0, last = 0;
   CD.playBot(s, { maxStage: 5, each(sim) {
     sim.p.hp = Math.max(sim.p.hp, 3); if (sim.t > 1500) sim.over = true; const b = sim.boss;
-    if (b && b.x < 600 && b !== cur) { cur = b; t0 = sim.t; }
+    if (b && b.y > 260 && b !== cur) { cur = b; t0 = sim.t; }
     if (!b && cur) { const k = sim.stage + cur.boss, r = rows[k] = rows[k] || { ttk: [], dmg: [], rate: [], lv: [], hits: [] }; r.ttk.push(sim.t - t0); r.dmg.push(sim.p.s.dmg); r.rate.push(sim.p.s.rate); r.lv.push(sim.p.lv); cur = null; }
   } });
 }

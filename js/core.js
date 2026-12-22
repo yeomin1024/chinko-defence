@@ -1,11 +1,12 @@
-// VERSION: v1.0.0 — 2026-12-22 — 최초 구현 (변경 이력: CHANGELOG.md)
+// VERSION: v2.0.0 — 2026-12-22 — 세로 모바일 화면, 드래그 이동, 3택 1 카드 (변경 이력: CHANGELOG.md)
 // 공통 기반: 버전, 구조화 로그, 시드 난수, 수학 유틸. DOM에 의존하지 않는다(Node 테스트에서도 사용).
 (function (CD) {
   'use strict';
-  CD.VERSION = '1.0.0';
+  CD.VERSION = '2.0.0';
 
   // 논리 해상도(=픽셀 아트 1px). 화면에는 정수배로 확대해 그린다.
-  CD.W = 640; CD.H = 360; CD.GROUND = 322;
+  // 세로 9:16. FRONT=파칭코 기계 아랫변(몬스터가 나오는 선)
+  CD.W = 360; CD.H = 640; CD.FRONT = 212;
 
   // ── 로그: [STAGE] [TIMESTAMP] key=value ... ────────────────────────────
   const LV = { DEBUG: 0, INFO: 1, WARN: 2, OFF: 3 };
