@@ -1,170 +1,157 @@
-// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
-// 밸런스 데이터. 수치를 바꾸면 CHANGELOG에 기록하고 `node tests/balance.js`로 전후를 비교할 것.
+// VERSION: v4.0.0 — 2026-12-24 — 알까기 타워 디펜스로 개편
+// 밸런스 데이터. 수치를 바꾸면 CHANGELOG에 기록하고 `tests/balance-all.sh`로 전후를 비교할 것.
 (function (CD) {
   'use strict';
+  const pct = v => Math.round(v * 100) + '%', P = v => '+' + pct(v), N = v => '+' + v, G = (a, b, c, d) => [0, a, b, c, d];
+  CD.GRADES = [null, { name: '일반', col: '#e9e2cf' }, { name: '희귀', col: '#4fc3f7' }, { name: '영웅', col: '#ff7ac8' }, { name: '전설', col: '#ffd23f' }];
 
-  CD.GRADES = [null,
-    { name: '일반', col: '#e9e2cf' }, { name: '희귀', col: '#4fc3f7' },
-    { name: '영웅', col: '#ff7ac8' }, { name: '전설', col: '#ffd23f' }];
-  const G = (a, b, c, d) => [0, a, b, c, d];
-
-  // ── 무기 ── rate=초당 발사, life=탄 수명(초), expl=폭발 반경
-  CD.WEAPONS = {
-    pistol:  { name: '권총',       rate: 5,   dmg: 9,   speed: 430, count: 1, spread: .02, life: 1.6, kind: 'shot' },
-    mg:      { name: '헤비머신건', rate: 11,  dmg: 6,   speed: 480, count: 1, spread: .07, life: 1.4, kind: 'shot' },
-    shotgun: { name: '산탄총',     rate: 2.3, dmg: 9,   speed: 430, count: 6, spread: .2,  life: 1.0, kind: 'pellet', pierce: 1, add: 2 },
-    rocket:  { name: '로켓 런처',  rate: 1.8, dmg: 30,  speed: 270, count: 1, spread: .01, life: 2.4, kind: 'rocket', expl: 34 },
-    laser:   { name: '레이저 건',  rate: 5.5, dmg: 9,   speed: 640, count: 1, spread: 0,   life: 1.1, kind: 'laser', pierce: 99 },
-    flame:   { name: '화염방사기', rate: 18,  dmg: 3.6, speed: 390, count: 1, spread: .13, life: 1.3, kind: 'flame', pierce: 99, burn: 5 },
-    homing:  { name: '추적 미사일', rate: 3.6, dmg: 14, speed: 260, count: 1, spread: .3,  life: 2.6, kind: 'homing', homing: 7 },
+  // ── 원소와 직업 ── n2/n3 = 서로 다른 영웅 2/3명이 전장에 있을 때의 효과(누적)
+  CD.TRAITS = {
+    fire:   { name: '불',   col: '#e2452f', lit: '#ffb08a', n2: { dmg: 1.2 }, n3: { burn: 1 }, t2: '공격력 +20%', t3: '모든 공격에 화상' },
+    ice:    { name: '얼음', col: '#2f8fd8', lit: '#b8ecff', n2: { slow: 1 }, n3: { freeze: .08 }, t2: '모든 공격이 둔화', t3: '8% 확률로 빙결' },
+    bolt:   { name: '번개', col: '#d89a10', lit: '#fff0a0', n2: { rate: 1.2 }, n3: { chain: .15 }, t2: '공격 속도 +20%', t3: '연쇄 번개 15%' },
+    poison: { name: '독',   col: '#3f9a3a', lit: '#c4f08a', n2: { poison: 1.6 }, n3: { spread: 1 }, t2: '독 피해 +60%', t3: '죽을 때 독 전염' },
+    ranger: { name: '사수', col: '#5c6672', n2: { range: 1.2 }, n3: { multi: 1 }, t2: '사거리 +20%', t3: '사수 탄환 +1' },
+    warrior:{ name: '전사', col: '#8a4a34', n2: { impact: 1.5 }, n3: { ki: 1.5 }, t2: '알까기 피해 +50%', t3: '기세 획득 +50%' },
+    mage:   { name: '술사', col: '#6a4aa8', n2: { area: 1.25 }, n3: { dmg: 1.25 }, t2: '폭발 범위 +25%', t3: '공격력 +25%' },
+    support:{ name: '지원', col: '#0f7b78', n2: { gold: 1.3 }, n3: { keep: .4 }, t2: '골드 +30%', t3: '기세가 천천히 식음' },
   };
+  CD.ELEMENTS = ['fire', 'ice', 'bolt', 'poison'];
 
-  // ── 전리품 ── v[grade] = 등급별 수치
-  const weapon = id => ({ id, type: 'weapon', weapon: id, name: CD.WEAPONS[id].name, w: 5.5, v: G(1, 2, 3, 4),
-    desc: (v, p) => p && p.weapon === id ? `무기 레벨 +${v}` : `무기 교체, 최소 레벨 ${v}` });
-  const stat = (id, name, w, v, desc) => ({ id, type: 'stat', name, w, v, desc });
-  const pct = v => Math.round(v * 100) + '%';
+  // ── 영웅 알 ── hit=알까기 기본 피해, m=무게, dmg/rate/range=타워 공격
+  CD.HEROES = {
+    gunner: { name: '총잡이', el: 'fire', cl: 'ranger', hit: 22, m: 1, dmg: 7, rate: 3, range: 150, atk: 'shot', desc: '빠른 연사' },
+    berserk:{ name: '광전사', el: 'fire', cl: 'warrior', hit: 36, m: 1.5, dmg: 20, rate: 1.5, range: 62, atk: 'melee', desc: '기세 효과 2배' },
+    pyro:   { name: '화염술사', el: 'fire', cl: 'mage', hit: 20, m: 1, dmg: 20, rate: .8, range: 140, atk: 'blast', area: 34, desc: '폭발 화염구' },
+    sniper: { name: '저격수', el: 'ice', cl: 'ranger', hit: 20, m: .9, dmg: 38, rate: .6, range: 300, atk: 'pierce', desc: '전장 전체 관통 저격' },
+    knight: { name: '기사', el: 'ice', cl: 'warrior', hit: 34, m: 2.4, dmg: 16, rate: 1.1, range: 58, atk: 'melee', desc: '무거운 알, 적을 막아 세움' },
+    frost:  { name: '서리술사', el: 'ice', cl: 'mage', hit: 18, m: 1, dmg: 10, rate: .8, range: 88, atk: 'nova', desc: '주변을 얼리는 파동' },
+    boxer:  { name: '권투가', el: 'bolt', cl: 'warrior', hit: 32, m: 1.3, dmg: 11, rate: 2.4, range: 56, atk: 'melee', knock: 90, desc: '때릴 때마다 밀쳐냄' },
+    storm:  { name: '번개술사', el: 'bolt', cl: 'mage', hit: 20, m: 1, dmg: 13, rate: 1.1, range: 135, atk: 'chain', desc: '세 명에게 튀는 번개' },
+    bard:   { name: '악사', el: 'bolt', cl: 'support', hit: 18, m: 1, dmg: 5, rate: 1, range: 95, atk: 'shot', aura: { rate: .3 }, desc: '주변 아군 공격 속도 +30%' },
+    archer: { name: '독궁수', el: 'poison', cl: 'ranger', hit: 20, m: .9, dmg: 9, rate: 1.4, range: 190, atk: 'shot', poison: 6, desc: '긴 사거리와 중독' },
+    herb:   { name: '약초사', el: 'poison', cl: 'support', hit: 18, m: 1, dmg: 6, rate: 1, range: 95, atk: 'shot', poison: 4, aura: { dmg: .3 }, desc: '주변 아군 공격력 +30%' },
+    miner:  { name: '광부', el: 'poison', cl: 'support', hit: 30, m: 1.6, dmg: 9, rate: 1, range: 60, atk: 'melee', gold: 7, desc: '7초마다 골드를 캠' },
+  };
+  CD.STAR_MUL = 2.15; CD.STAR_MAX = 4;
+  // ── 원소 반응 ── 다른 원소의 영웅 알끼리 부딪히면 발동
+  CD.REACT = {
+    'fire+ice':    { name: '증기 폭발', dmg: 2.6, r: 78, knock: 120, col: '#ffd8c0' }, 'bolt+fire': { name: '과부하', dmg: 1.8, r: 90, knock: 330, col: '#ffb02e' },
+    'bolt+ice':    { name: '초전도', dmg: 1.4, r: 100, vul: 5, slow: 2, col: '#b8ecff' }, 'fire+poison': { name: '유독 화염', dmg: 1.2, r: 90, burn: 4, poison: 3, col: '#d8f060' },
+    'ice+poison':  { name: '맹독 서리', dmg: 1, r: 95, freeze: 1.6, poison: 2, col: '#a0f0d0' }, 'bolt+poison': { name: '감전 확산', dmg: 1.6, r: 130, poison: 2, chain: 1, col: '#e8ff70' },
+  };
+  CD.reactKey = (a, b) => [a, b].sort().join('+');
+
+  // ── 전리품 ── cat=분류(색과 모양), v[grade]=등급별 수치
+  CD.CATS = {
+    hero:   { name: '영웅', col: '#e2452f', lit: '#ff9b7d', shape: 'box' }, power: { name: '강화', col: '#2277dd', lit: '#8cc6ff', shape: 'round' },
+    marble: { name: '알까기', col: '#d87a10', lit: '#ffcf7a', shape: 'tri' }, life: { name: '생존', col: '#239a52', lit: '#8fe6a6', shape: 'hex' }, device: { name: '조작', col: '#8a45d6', lit: '#d0a6ff', shape: 'dia' },
+  };
+  const it = (id, cat, type, s, name, w, v, big, desc) => ({ id, cat, type, s, name, w, v, big, desc });
   CD.ITEMS = [
-    ...['mg', 'shotgun', 'rocket', 'laser', 'flame', 'homing'].map(weapon),
-    stat('dmg', '화약 강화', 10, G(.12, .2, .32, .5), v => `공격력 +${pct(v)}`),
-    stat('rate', '속사 장치', 9, G(.1, .16, .25, .38), v => `연사 속도 +${pct(v)}`),
-    stat('crit', '정밀 조준경', 6, G(.08, .13, .2, .32), v => `치명타 확률 +${pct(v)}`),
-    stat('speed', '회피 망토', 4, G(.06, .09, .13, .18), v => `회피 확률 +${pct(v)}`),
-    stat('pierce', '관통탄', 5, G(1, 1, 2, 3), v => `관통 +${v}`),
-    stat('multi', '다중 총열', 4, G(1, 1, 2, 3), v => `탄환 +${v}`),
-    stat('expl', '작열탄', 5, G(.18, .28, .42, .65), v => `명중 시 폭발 피해 ${pct(v)}`),
-    stat('chain', '번개 코일', 5, G(.12, .2, .3, .45), v => `연쇄 번개 확률 +${pct(v)}`),
-    stat('luck', '행운 부적', 4, G(.1, .16, .25, .4), v => `전리품 확률 +${pct(v)}`),
-    stat('drone', '전투 드론', 3, G(1, 1, 2, 3), v => `드론 +${v}`),
-    stat('maxHp', '강심장', 3, G(1, 1, 2, 2), v => `최대 목숨 +${v}, 회복`),
-    { id: 'heal', type: 'use', name: '도시락', w: 7, v: G(1, 2, 3, 9), desc: v => v > 8 ? '목숨 전부 회복' : `목숨 ${v} 회복` },
-    { id: 'shield', type: 'use', name: '방탄복', w: 6, v: G(1, 2, 3, 4), desc: v => `피격 ${v}회 방어` },
-    { id: 'bomb', type: 'use', name: '섬멸 폭탄', w: 4, v: G(90, 170, 300, 600), desc: () => '전체 공격 + 탄막 제거' },
-    { id: 'magnet', type: 'device', name: '자석 장치', w: 5, v: G(10, 15, 22, 32), desc: v => `파칭코 자석 ${v}초` },
-    { id: 'paddle', type: 'device', name: '튕김판 장치', w: 5, v: G(10, 15, 22, 32), desc: v => `파칭코 튕김판 ${v}초` },
-    { id: 'tilt', type: 'device', name: '기울임 장치', w: 5, v: G(10, 15, 22, 32), desc: v => `파칭코 기울이기 ${v}초` },
+    it('ticket', 'hero', 'use', '영웅', '영웅 초대장', 8, G(1, 1, 2, 3), v => v + '성', v => `무작위 ${v}성 영웅`),
+    it('star', 'hero', 'use', '승급', '승급 도장', 4, G(1, 2, 3, 3), v => v + '→' + (v + 1) + '성', v => `${v}성 이하 영웅 하나를 승급`),
+    it('gold', 'hero', 'use', '골드', '골드 주머니', 6, G(15, 28, 50, 90), N, v => `골드 +${v}`),
+    it('dmg', 'power', 'stat', '공격', '화약 강화', 9, G(.08, .13, .2, .32), P, v => `타워 공격력 +${pct(v)}`),
+    it('rate', 'power', 'stat', '연사', '속사 장치', 8, G(.06, .1, .16, .25), P, v => `타워 공격 속도 +${pct(v)}`),
+    it('crit', 'power', 'stat', '치명', '정밀 조준경', 5, G(.08, .13, .2, .3), P, v => `치명타 확률 +${pct(v)}`),
+    it('range', 'power', 'stat', '사거리', '망원 렌즈', 4, G(.08, .12, .18, .26), P, v => `사거리 +${pct(v)}`),
+    it('expl', 'power', 'stat', '폭발', '작열탄', 4, G(.1, .16, .25, .4), P, v => `명중 시 폭발 피해 ${pct(v)}`),
+    it('chain', 'power', 'stat', '번개', '번개 코일', 4, G(.08, .13, .2, .3), P, v => `연쇄 번개 +${pct(v)}`),
+    it('bomb', 'power', 'use', '폭탄', '섬멸 폭탄', 4, G(60, 110, 200, 400), () => '쾅!', () => '전체 공격과 탄막 제거'),
+    it('impact', 'marble', 'stat', '묵직', '쇳가루 코팅', 7, G(.15, .25, .4, .65), P, v => `알까기 피해 +${pct(v)}`),
+    it('push', 'marble', 'stat', '밀치기', '탄력 고무', 5, G(.15, .25, .4, .6), P, v => `밀치는 힘 +${pct(v)}`),
+    it('ki', 'marble', 'stat', '기세', '기세 부적', 5, G(2, 3, 5, 8), N, v => `기세 최대치 +${v}`),
+    it('split', 'marble', 'use', '분신', '분신 가루', 5, G(3, 5, 8, 12), v => v + '회', v => `다음 ${v}번 발사에 분신 2개`),
+    it('heal', 'life', 'use', '회복', '도시락', 6, G(1, 2, 3, 9), v => v > 8 ? '전부' : N(v), v => v > 8 ? '목숨 전부 회복' : `목숨 ${v} 회복`),
+    it('maxHp', 'life', 'stat', '최대↑', '강심장', 3, G(1, 1, 2, 2), N, v => `최대 목숨 +${v}, 회복`),
+    it('shield', 'life', 'use', '방어', '방벽', 5, G(1, 2, 3, 4), v => v + '회', v => `돌파 ${v}회 방어`),
+    it('magnet', 'device', 'device', '자석', '자석 장치', 4, G(10, 15, 22, 32), v => v + '초', v => `전리품을 손가락으로 끌기 ${v}초`),
+    it('paddle', 'device', 'device', '튕김', '튕김판 장치', 3, G(10, 15, 22, 32), v => v + '초', v => `전리품 튕김판 ${v}초`),
+    it('tilt', 'device', 'device', '기울임', '기울임 장치', 3, G(10, 15, 22, 32), v => v + '초', v => `전리품 기울이기 ${v}초`),
   ];
   CD.ITEM = Object.fromEntries(CD.ITEMS.map(i => [i.id, i]));
   CD.DEVICES = { magnet: '자석', paddle: '튕김판', tilt: '기울임' };
 
-  // ── 전리품 표시 ── cat=분류(색과 모양), s=보드 위 짧은 이름, what/big=카드의 큰 글씨
-  CD.CATS = {
-    weapon: { name: '무기', col: '#e2452f', lit: '#ff9b7d', shape: 'box' }, power: { name: '강화', col: '#2277dd', lit: '#8cc6ff', shape: 'round' },
-    life: { name: '생존', col: '#239a52', lit: '#8fe6a6', shape: 'hex' }, device: { name: '조작', col: '#8a45d6', lit: '#d0a6ff', shape: 'dia' },
-  };
-  const ui = (id, cat, s, what, big) => Object.assign(CD.ITEM[id], { cat, s, what, big });
-  for (const [id, s] of [['mg', '머신건'], ['shotgun', '산탄'], ['rocket', '로켓'], ['laser', '레이저'], ['flame', '화염'], ['homing', '추적']])
-    ui(id, 'weapon', s, (v, p) => p.weapon === id ? '지금 무기' : '무기 교체', (v, p) => p.weapon === id ? 'Lv+' + v : 'Lv.' + Math.max(p.lv, v));
-  const P = v => '+' + pct(v), N = v => '+' + v;
-  ui('dmg', 'power', '공격', () => '공격력', P); ui('rate', 'power', '연사', () => '연사 속도', P); ui('crit', 'power', '치명', () => '치명타', P);
-  ui('pierce', 'power', '관통', () => '관통', N); ui('multi', 'power', '탄환', () => '탄환 수', N); ui('expl', 'power', '폭발', () => '명중 폭발', P);
-  ui('chain', 'power', '번개', () => '연쇄 번개', P); ui('luck', 'power', '행운', () => '전리품', P); ui('drone', 'power', '드론', () => '드론', N);
-  ui('bomb', 'power', '폭탄', () => '전체 공격', () => '쾅!'); ui('speed', 'life', '회피', () => '회피', P); ui('maxHp', 'life', '최대↑', () => '최대 목숨', N);
-  ui('heal', 'life', '회복', () => '목숨 회복', v => v > 8 ? '전부' : '+' + v); ui('shield', 'life', '방어', () => '피격 방어', v => v + '회');
-  ui('magnet', 'device', '자석', () => '파칭코 자석', v => v + '초'); ui('paddle', 'device', '튕김', () => '파칭코 튕김', v => v + '초'); ui('tilt', 'device', '기울임', () => '기울이기', v => v + '초');
-
-  // ── 시너지 ── 조건이 맞는 무기를 들고 있는 동안만 적용
-  CD.SYNERGIES = [
-    { id: 'storm',  name: '납탄 폭풍', need: '헤비머신건 + 다중 총열', test: p => p.weapon === 'mg' && p.m.multi >= 1, mul: { rate: 1.3 } },
-    { id: 'carpet', name: '융단 폭격', need: '로켓 런처 + 작열탄', test: p => p.weapon === 'rocket' && p.m.expl > 0, mul: { radius: 1.5, dmg: 1.15 } },
-    { id: 'prism',  name: '프리즘 저격', need: '레이저 건 + 정밀 조준경', test: p => p.weapon === 'laser' && p.m.crit > 0, mul: { critMul: 1.6 } },
-    { id: 'hell',   name: '지옥불', need: '화염방사기 + 화약 강화', test: p => p.weapon === 'flame' && p.m.dmg > 0, mul: { dmg: 1.3 } },
-    { id: 'hive',   name: '벌집 편대', need: '추적 미사일 + 전투 드론', test: p => p.weapon === 'homing' && p.m.drone >= 1, mul: { dmg: 1.25, drone: 2 } },
-    { id: 'close',  name: '근접 도살', need: '산탄총 + 회피 망토', test: p => p.weapon === 'shotgun' && p.m.speed > 0, mul: { rate: 1.35 } },
-  ];
-
-  // ── 유물(스테이지 클리어 보상) ──
   CD.RELICS = [
-    { id: 'boots',   name: '안전화', desc: '피격 후 무적 시간이 0.8초 늘어난다' },
-    { id: 'glass',   name: '유리 대포', desc: '공격력 +60%. 대신 최대 목숨 -1' },
+    { id: 'twin', name: '쌍둥이 알', desc: '새 영웅을 던질 때마다 분신 1개가 함께 나간다' },
+    { id: 'homing', name: '자석 구슬', desc: '날아가는 알이 가까운 적 쪽으로 휜다' },
+    { id: 'quake', name: '착지 충격', desc: '알이 멈출 때 주변에 충격파를 일으킨다' },
+    { id: 'snow', name: '눈덩이', desc: '날아가는 알이 튕길수록 커진다' },
+    { id: 'glass', name: '유리 구슬', desc: '알까기 피해 2배. 대신 타워 공격력 -15%' },
+    { id: 'crowd', name: '넓은 판', desc: '영웅 최대 인원 +2' },
     { id: 'goldpin', name: '황금 핀', desc: '강화 구간이 하나 늘어난다' },
-    { id: 'wide',    name: '넓은 관문', desc: '강화 구간 폭 +45%' },
+    { id: 'wide', name: '넓은 관문', desc: '강화 구간 폭 +45%' },
+    { id: 'fever', name: '럭키 세븐', desc: '777 표적을 2개만 맞혀도 핀볼 피버' },
     { id: 'phoenix', name: '불사조 깃털', desc: '쓰러지면 목숨 3으로 한 번 부활한다' },
-    { id: 'clover',  name: '네잎클로버', desc: '전리품 확률 +35%' },
-    { id: 'thorn',   name: '가시 갑옷', desc: '피격 시 주변을 폭파하고 적 탄을 지운다' },
-    { id: 'fever',   name: '피버 중독', desc: '피버에 필요한 구간 통과 7회 → 4회' },
-    { id: 'reaper',  name: '처형인의 낫', desc: '체력 18% 이하인 적을 즉사시킨다(보스 제외)' },
-    { id: 'battery', name: '무한 배터리', desc: '매 스테이지 파칭코 조작 +15초, 소모 절반' },
-    { id: 'firework', name: '폭죽 주머니', desc: '처치한 몬스터가 폭발해 주변에 피해를 준다' },
-    { id: 'fang',    name: '흡혈 송곳니', desc: '35마리 처치마다 목숨 1 회복' },
-    { id: 'wing',    name: '호위 드론', desc: '드론 +2' },
-    { id: 'piggy',   name: '돼지 저금통', desc: '획득 구슬 +60%' },
+    { id: 'clover', name: '네잎클로버', desc: '전리품 확률 +40%' },
+    { id: 'thorn', name: '가시 방어선', desc: '돌파당하면 방어선 근처를 폭파한다' },
+    { id: 'reaper', name: '처형인의 낫', desc: '체력 15% 이하인 적을 즉사시킨다(보스 제외)' },
+    { id: 'firework', name: '폭죽 주머니', desc: '처치한 몬스터가 폭발한다' },
+    { id: 'piggy', name: '돼지 저금통', desc: '골드 획득 +40%' },
   ];
   CD.RELIC = Object.fromEntries(CD.RELICS.map(r => [r.id, r]));
-
-  // ── 갈림길(다음 스테이지 조건) ──
   CD.ROUTES = {
-    safe:   { name: '우회로', desc: '목숨 2 회복. 특별한 위험 없음', hp: 1, drop: 1, coin: 1, elite: 1, bullet: 1, grade: 0, heal: 2 },
-    rich:   { name: '보물 창고', desc: '적 체력 +25% / 전리품 확률 +50%', hp: 1.25, drop: 1.5, coin: 1, elite: 1, bullet: 1, grade: 0 },
-    elite:  { name: '정예 소굴', desc: '정예 몬스터 4배 / 구슬 2배', hp: 1, drop: 1, coin: 2, elite: 4, bullet: 1, grade: 0 },
-    barrage:{ name: '탄막 지대', desc: '적 탄속 +20% / 전리품 시작 등급 +1', hp: 1, drop: 1, coin: 1, elite: 1, bullet: 1.2, grade: 1 },
+    safe:   { name: '우회로', desc: '목숨 2 회복. 특별한 위험 없음', hp: 1, drop: 1, coin: 1, elite: 1, speed: 1, grade: 0, heal: 2 },
+    rich:   { name: '보물 창고', desc: '적 체력 +25% / 전리품 확률 +50%', hp: 1.25, drop: 1.5, coin: 1, elite: 1, speed: 1, grade: 0 },
+    elite:  { name: '정예 소굴', desc: '정예 몬스터 4배 / 구슬 2배', hp: 1, drop: 1, coin: 2, elite: 4, speed: 1, grade: 0 },
+    rush:   { name: '내리막길', desc: '적 이동 속도 +20% / 전리품 시작 등급 +1', hp: 1, drop: 1, coin: 1, elite: 1, speed: 1.2, grade: 1 },
   };
 
-  // ── 몬스터 ── cost=웨이브 예산, from=등장 스테이지, hold=멈춰서 쏘는 높이(없으면 끝까지 돌진), shots=공격 후보
+  // ── 몬스터 ── m=무게(가벼울수록 잘 밀림), shots=공격 후보
   CD.ENEMIES = {
-    slime:   { name: '젤리 졸병', hp: 24, spd: 40, w: 20, h: 16, cost: 1, from: 1, ai: 'hop', cd: 3.4, shots: ['spit'], pts: 10 },
-    rifle:   { name: '고블린 소총수', hp: 32, spd: 38, w: 18, h: 28, cost: 2, from: 1, ai: 'walk', hold: [190, 310], cd: 2.4, shots: ['aim1'], pts: 20 },
-    bat:     { name: '폭격 박쥐', hp: 20, spd: 60, w: 26, h: 18, cost: 2, from: 1, ai: 'fly', hold: [160, 290], cd: 2.4, shots: ['drop'], pts: 20 },
-    bomber:  { name: '폭탄 두더지', hp: 40, spd: 32, w: 20, h: 24, cost: 3, from: 2, ai: 'walk', hold: [170, 260], cd: 2.9, shots: ['lob1'], pts: 30 },
-    shield:  { name: '방패병', hp: 46, shield: 60, spd: 28, w: 22, h: 30, cost: 3, from: 2, ai: 'walk', hold: [280, 360], cd: 2.6, shots: ['aim1'], pts: 35 },
-    boar:    { name: '돌격 멧돼지', hp: 60, spd: 40, w: 28, h: 26, cost: 3, from: 2, ai: 'charge', hold: [180, 240], cd: 2.2, shots: ['dash'], pts: 35 },
-    split:   { name: '분열 젤리', hp: 56, spd: 34, w: 26, h: 22, cost: 3, from: 3, ai: 'hop', cd: 3, shots: ['spit'], pts: 35 },
-    mage:    { name: '부유 주술사', hp: 48, spd: 34, w: 22, h: 32, cost: 4, from: 3, ai: 'fly', hold: [150, 230], cd: 3.2, shots: ['orb1'], pts: 45 },
-    sniper:  { name: '해골 저격수', hp: 40, spd: 34, w: 18, h: 32, cost: 4, from: 3, ai: 'walk', hold: [120, 180], cd: 3.6, shots: ['snipe'], pts: 45 },
-    tank:    { name: '깡통 전차', hp: 150, spd: 24, w: 40, h: 34, cost: 6, from: 4, ai: 'walk', hold: [160, 230], cd: 2.6, shots: ['lob2', 'aim3'], pts: 80 },
+    slime:   { name: '젤리 졸병', hp: 26, spd: 25, m: 1, w: 20, h: 16, cost: 1, from: 1, ai: 'hop', pts: 10, gold: 2 },
+    rifle:   { name: '고블린 소총수', hp: 38, spd: 20, m: 1.3, w: 18, h: 28, cost: 2, from: 1, ai: 'walk', cd: 4, shots: ['shot'], pts: 20, gold: 3 },
+    bat:     { name: '폭격 박쥐', hp: 24, spd: 34, m: .7, w: 26, h: 18, cost: 2, from: 1, ai: 'fly', pts: 20, gold: 3 },
+    bomber:  { name: '폭탄 두더지', hp: 48, spd: 19, m: 1.6, w: 20, h: 24, cost: 3, from: 2, ai: 'walk', cd: 4.5, shots: ['lob'], pts: 30, gold: 4 },
+    shield:  { name: '방패병', hp: 50, shield: 60, spd: 17, m: 3, w: 22, h: 30, cost: 3, from: 2, ai: 'walk', pts: 35, gold: 4 },
+    boar:    { name: '돌격 멧돼지', hp: 64, spd: 24, m: 2.2, w: 28, h: 26, cost: 3, from: 2, ai: 'walk', cd: 4.5, shots: ['dash'], pts: 35, gold: 4 },
+    split:   { name: '분열 젤리', hp: 60, spd: 22, m: 1.5, w: 26, h: 22, cost: 3, from: 3, ai: 'hop', pts: 35, gold: 3 },
+    mage:    { name: '부유 주술사', hp: 56, spd: 19, m: 1.1, w: 22, h: 32, cost: 4, from: 3, ai: 'fly', cd: 5, shots: ['heal', 'orb'], pts: 45, gold: 5 },
+    sniper:  { name: '해골 저격수', hp: 46, spd: 17, m: 1.1, w: 18, h: 32, cost: 4, from: 3, ai: 'walk', cd: 5, shots: ['snipe'], pts: 45, gold: 5 },
+    tank:    { name: '깡통 전차', hp: 170, spd: 13, m: 7, w: 40, h: 34, cost: 6, from: 4, ai: 'walk', cd: 4, shots: ['lob', 'fan3'], pts: 80, gold: 8 },
   };
   CD.MIDS = {
-    golem:  { name: '벽돌 골렘', hp: 620, spd: 34, w: 56, h: 56, ai: 'walk', cd: 1.9, shots: ['lob3', 'wave', 'aim3'], pts: 400 },
-    shaman: { name: '북치는 주술사', hp: 560, spd: 50, w: 40, h: 46, ai: 'fly', cd: 1.9, shots: ['orb2', 'summonBat', 'fan5'], pts: 400 },
-    biker:  { name: '폭주 바이크', hp: 600, spd: 60, w: 40, h: 50, ai: 'walk', cd: 1.7, shots: ['burst', 'dash', 'lob2'], pts: 400 },
+    golem:  { name: '벽돌 골렘', hp: 620, spd: 9, m: 30, w: 56, h: 56, ai: 'walk', cd: 3.4, shots: ['lob3', 'wave'], pts: 400, gold: 30 },
+    shaman: { name: '북치는 주술사', hp: 560, spd: 9, m: 20, w: 40, h: 46, ai: 'fly', cd: 3.2, shots: ['summonBat', 'heal', 'fan5'], pts: 400, gold: 30 },
+    biker:  { name: '폭주 바이크', hp: 600, spd: 12, m: 20, w: 40, h: 50, ai: 'walk', cd: 3.2, shots: ['burst', 'dash'], pts: 400, gold: 30 },
   };
   CD.BOSSES = {
-    king:   { name: '젤리 대왕', hp: 1500, spd: 34, w: 84, h: 68, ai: 'hop', cd: 1.6, shots: ['lob3', 'wave', 'summonSlime', 'fan5'], pts: 1500 },
-    crab:   { name: '강철 꽃게', hp: 1500, spd: 40, w: 96, h: 58, ai: 'walk', cd: 1.5, shots: ['beam1', 'burst', 'beam2', 'rain'], pts: 2000 },
-    dragon: { name: '뼈다귀 비룡', hp: 1500, spd: 50, w: 76, h: 66, ai: 'fly', cd: 1.5, shots: ['fan5', 'rain', 'orb2', 'ring'], pts: 2500 },
-    witch:  { name: '서리 마녀', hp: 1450, spd: 60, w: 48, h: 68, ai: 'fly', cd: 1.35, shots: ['ring', 'orb2', 'wave', 'summonBat', 'spears'], pts: 3000 },
-    jackpot:{ name: '잭팟 마왕', hp: 1900, spd: 34, w: 86, h: 96, ai: 'walk', cd: 1.25, shots: ['rain', 'fan5', 'beam1', 'wave', 'jam', 'ring', 'beam2'], pts: 5000 },
+    king:   { name: '젤리 대왕', hp: 1500, spd: 7, m: 45, w: 84, h: 68, ai: 'hop', cd: 3, shots: ['summonSlime', 'lob3', 'wave'], pts: 1500, gold: 60 },
+    crab:   { name: '강철 꽃게', hp: 1500, spd: 7, m: 55, w: 96, h: 58, ai: 'walk', cd: 2.8, shots: ['beam', 'burst', 'lob3'], pts: 2000, gold: 60 },
+    dragon: { name: '뼈다귀 비룡', hp: 1500, spd: 8, m: 40, w: 76, h: 66, ai: 'fly', cd: 2.8, shots: ['fan5', 'ring', 'summonBat'], pts: 2500, gold: 60 },
+    witch:  { name: '서리 마녀', hp: 1450, spd: 8, m: 35, w: 48, h: 68, ai: 'fly', cd: 2.6, shots: ['ring', 'wave', 'heal', 'burst'], pts: 3000, gold: 60 },
+    jackpot:{ name: '잭팟 마왕', hp: 1900, spd: 7, m: 60, w: 86, h: 96, ai: 'walk', cd: 2.5, shots: ['jam', 'beam', 'lob3', 'summonSlime', 'ring'], pts: 5000, gold: 90 },
   };
-
   CD.STAGES = [
-    { name: '석양의 폐허', theme: 'city',   mid: 'golem',  boss: 'king' },
-    { name: '독버섯 정글', theme: 'jungle', mid: 'biker',  boss: 'crab' },
-    { name: '사막 제철소', theme: 'desert', mid: 'shaman', boss: 'dragon' },
-    { name: '얼어붙은 항구', theme: 'ice',  mid: 'golem',  boss: 'witch' },
+    { name: '석양의 폐허', theme: 'city',   mid: 'golem',  boss: 'king' }, { name: '독버섯 정글', theme: 'jungle', mid: 'biker',  boss: 'crab' },
+    { name: '사막 제철소', theme: 'desert', mid: 'shaman', boss: 'dragon' }, { name: '얼어붙은 항구', theme: 'ice',  mid: 'golem',  boss: 'witch' },
     { name: '마왕의 오락실', theme: 'palace', mid: 'biker', boss: 'jackpot' },
   ];
-  // 스테이지 n(1부터, 6 이상은 무한 모드)의 난이도 계수
-  const HP = [.85, 2.6, 6.5, 14, 28], MID = [1.05, 3.8, 10, 22, 40], BOSS = [1.6, 6, 15, 29, 52];   // 플레이어의 곱연산 성장에 맞춘 곡선
+  const HP = [1, 3.2, 8.5, 18, 34], MID = [1.15, 4.6, 11, 24, 45], BOSS = [1.35, 5.2, 13, 28, 52];
   const curve = (t, n, over) => t[Math.min(n, 5) - 1] * Math.pow(over, Math.max(0, n - 5));
   CD.difficulty = n => ({
-    hp: curve(HP, n, 1.8), midHp: curve(MID, n, 1.9), bossHp: curve(BOSS, n, 1.9),
-    bullet: Math.min(1.7, .78 + n * .1),
-    cd: Math.max(.36, 1.3 - n * .18),
-    budget: 6 + n * 9,
-    interval: Math.max(.3, 1.35 - n * .19),
-    elite: Math.min(.3, n * .025),
-    alive: Math.min(22, 7 + n * 2.6),
+    hp: curve(HP, n, 1.7), midHp: curve(MID, n, 1.75), bossHp: curve(BOSS, n, 1.75), speed: Math.min(1.7, .92 + n * .08), cd: Math.max(.5, 1.15 - n * .1),
+    budget: 5 + n * 8, interval: Math.max(.35, 1.7 - n * .22), elite: Math.min(.3, n * .025), alive: Math.min(26, 10 + n * 3),
   });
   CD.AFFIXES = {
-    swift: { name: '질주', col: '#7df9ff', spd: 1.6, hp: 1.6, cd: .8 },
-    giant: { name: '거대', col: '#ff6b5b', spd: .8, hp: 3, cd: 1, size: 1.5 },
-    blast: { name: '폭발', col: '#ffb02e', spd: 1.1, hp: 1.8, cd: 1 },
-    regen: { name: '재생', col: '#8ee36b', spd: 1, hp: 2, cd: 1 },
+    swift: { name: '질주', col: '#7df9ff', spd: 1.5, hp: 1.6 }, giant: { name: '거대', col: '#ff6b5b', spd: .8, hp: 3, size: 1.5, m: 4 },
+    blast: { name: '폭발', col: '#ffb02e', spd: 1.1, hp: 1.8 }, regen: { name: '재생', col: '#8ee36b', spd: 1, hp: 2 },
   };
 
+  // ── 대장 ── 시작 영웅과 필살기가 다르다
   CD.CHARS = {
-    hana:  { name: '하나', desc: '균형형. 권총으로 시작', hp: 5, speed: 1, weapon: 'pistol', gates: 0, energy: 8, cost: 0, col: ['#d8342c', '#e8c07a', '#4c6b3c'] },
-    dol:   { name: '쇠돌', desc: '목숨 7, 산탄총. 조금 느리다', hp: 7, speed: .88, weapon: 'shotgun', gates: 0, energy: 6, cost: 250, col: ['#2f6fb8', '#5b4636', '#8a6a3c'] },
-    gusul: { name: '구슬', desc: '목숨 4. 강화 구간 +1, 조작 20초', hp: 4, speed: 1.08, weapon: 'pistol', gates: 1, energy: 20, cost: 400, col: ['#f2b01e', '#30303a', '#8b3f7f'] },
+    hana:  { name: '하나', desc: '총공격: 모든 영웅 알이 한꺼번에 돌격', skill: '총공격', hp: 6, start: 'gunner', gates: 0, energy: 8, cost: 0, col: ['#d8342c', '#e8c07a', '#4c6b3c'] },
+    dol:   { name: '쇠돌', desc: '목숨 8. 볼링: 거대 쇠공이 전장을 쓸어버림', skill: '볼링', hp: 8, start: 'knight', gates: 0, energy: 6, cost: 250, col: ['#2f6fb8', '#5b4636', '#8a6a3c'] },
+    gusul: { name: '구슬', desc: '구간 +1. 잭팟: 즉시 핀볼 피버', skill: '잭팟', hp: 5, start: 'storm', gates: 1, energy: 20, cost: 400, col: ['#f2b01e', '#30303a', '#8b3f7f'] },
   };
-  // 영구 강화(구슬 상점)
   CD.META = [
     { id: 'hp',     name: '체력 단련', desc: '시작 목숨 +1', max: 2, cost: [120, 320] },
-    { id: 'dmg',    name: '화약 창고', desc: '공격력 +6%', max: 5, cost: [40, 80, 140, 220, 320] },
-    { id: 'rate',   name: '기름칠', desc: '연사 속도 +5%', max: 5, cost: [40, 80, 140, 220, 320] },
+    { id: 'dmg',    name: '화약 창고', desc: '타워와 알까기 피해 +6%', max: 5, cost: [40, 80, 140, 220, 320] },
+    { id: 'rate',   name: '기름칠', desc: '타워 공격 속도 +5%', max: 5, cost: [40, 80, 140, 220, 320] },
     { id: 'luck',   name: '단골 손님', desc: '전리품 확률 +8%', max: 4, cost: [50, 100, 180, 280] },
     { id: 'wide',   name: '핀 벌리기', desc: '강화 구간 폭 +8%', max: 4, cost: [50, 100, 180, 280] },
-    { id: 'energy', name: '예비 배터리', desc: '시작 조작 시간 +5초', max: 4, cost: [30, 60, 100, 160] },
-    { id: 'arms',   name: '무기 상자', desc: '무작위 무기로 시작', max: 1, cost: [200] },
+    { id: 'energy', name: '비상금', desc: '시작 골드 +8', max: 4, cost: [30, 60, 100, 160] },
+    { id: 'arms',   name: '동료 상자', desc: '시작 영웅 +1명', max: 1, cost: [200] },
   ];
 })(globalThis.CD = globalThis.CD || {});

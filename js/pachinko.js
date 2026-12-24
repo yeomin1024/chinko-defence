@@ -1,33 +1,39 @@
-// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
-// 파칭코 보드: 핀 충돌 물리, 강화 구간(게이트) 이동, 조작 장치(자석/튕김판/기울임).
+// VERSION: v4.0.0 — 2026-12-24 — 알까기 타워 디펜스로 개편
+// 전장 장치: 봉, 범퍼, 강화 구간, 777 표적, 포털, 가속판과 전리품 캡슐 물리. 영웅 알의 물리는 sim.js가 이 배치를 함께 쓴다.
 (function (CD) {
   'use strict';
-  const X0 = 12, X1 = 348, Y0 = 228, Y1 = 424, R = 11, CX = (X0 + X1) / 2;          // 보드 내부 영역, 캡슐 반지름
-  const COL = (X1 - X0) / 8, ROW0 = 252, ROWH = 36, ROWS = 5;
-  const GRAV = 215, VMAX = 215, GATE_PERIOD = 9, PADDLE_W = 84, GATE_W = 74;
+  const X0 = 12, X1 = 348, Y0 = 176, Y1 = 452, R = 11, CX = (X0 + X1) / 2, W2 = X0 + X1;          // 보드 내부 영역, 캡슐 반지름
+  const COL = (X1 - X0) / 6, ROW0 = 200, ROWH = 46, ROWS = 6;
+  const GRAV = 215, VMAX = 215, GATE_PERIOD = 9, PADDLE_W = 84, GATE_W = 80;
   const DEVICE_MAX = 60;
 
   class Board {
-    constructor(rng, hooks) {
+    constructor(rng, hooks, stage) {
       this.rng = rng; this.hooks = hooks || {};
-      this.caps = []; this.gates = []; this.gateT = 0; this.gateN = 2; this.gateW = GATE_W;
+      this.caps = []; this.gates = []; this.gateT = 0; this.gateN = 3; this.gateW = GATE_W;
       this.period = GATE_PERIOD; this.golden = false; this.jam = 0; this.cur = { x: CX, y: 320, on: false };
       this.device = 'magnet'; this.energy = 0; this.drain = 1; this.using = false;
-      this.buildPegs(); this.shuffleGates();
+      this.buildPegs(stage); this.shuffleGates();
     }
     // 스테이지마다 핀 일부를 튕김 범퍼로 바꿔 배치에 변화를 준다.
-    buildPegs() {
+    buildPegs(stage) {
       const pegs = [];
       for (let r = 0; r < ROWS; r++) {
         const y = ROW0 + r * ROWH;
-        if (r % 2 === 0) for (let i = 1; i < 8; i++) pegs.push({ x: X0 + i * COL, y, r: 3.2, e: .52, hit: 0 });
+        if (r % 2 === 0) for (let i = 1; i < 6; i++) pegs.push({ x: X0 + i * COL, y, r: 4, e: .52, hit: 0 });
         else {
-          for (let i = 1; i < 7; i++) pegs.push({ x: X0 + (i + .5) * COL, y, r: 3.2, e: .52, hit: 0 });
+          for (let i = 1; i < 5; i++) pegs.push({ x: X0 + (i + .5) * COL, y, r: 4, e: .52, hit: 0 });
           pegs.push({ x: X0, y, r: 7, e: .5, hit: 0, wall: 1 }, { x: X1, y, r: 7, e: .5, hit: 0, wall: 1 });
         }
       }
-      for (const p of this.rng.sample(pegs.filter(p => !p.wall), 3)) { p.r = 6.5; p.e = 1.05; p.bump = 1; }
-      this.pegs = pegs;
+      for (const p of this.rng.sample(pegs.filter(p => !p.wall), 4)) { p.r = 11; p.e = 1.05; p.bump = 1; }
+      // 봉 일부를 빼서 길을 내고, 그 자리에 포털과 가속판을 놓는다(스테이지가 오르면 장치가 늘어난다)
+      const gone = this.rng.sample(pegs.filter(p => !p.wall && !p.bump), 9), n = stage || 1; this.pegs = pegs.filter(p => !gone.includes(p));
+      this.portals = n >= 2 ? this.rng.sample(gone, 2).map(p => ({ x: p.x, y: p.y, r: 13 })) : [];
+      if (this.portals.length && Math.hypot(this.portals[0].x - this.portals[1].x, this.portals[0].y - this.portals[1].y) < 90) this.portals[1].x = this.portals[0].x > CX ? 60 : W2 - 60;
+      const rest = gone.filter(p => !this.portals.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 40));
+      this.boosts = n >= 3 ? rest.slice(0, 2).map(p => ({ x: p.x, y: p.y, r: 14 })) : [];
+      this.targets = [54, 180, 306].map(x => ({ x, y: 118, r: 13, on: false, hit: 0 }));
     }
     shuffleGates() {
       const spots = [];
@@ -39,7 +45,7 @@
         if (this.gates.length >= this.gateN) break;
         if (used.includes(s.k)) continue;
         used.push(s.k);
-        const roll = this.rng.next(), type = roll < .7 ? 'up1' : roll < .88 ? 'up2' : 'swap';
+        const roll = this.rng.next(), type = roll < .5 ? 'up1' : roll < .68 ? 'up2' : 'swap';
         const w = this.gateW * (type === 'up2' ? .75 : 1);
         const cx = CD.clamp(X0 + (s.c + .5) * (X1 - X0) / 4, X0 + w / 2, X1 - w / 2);
         this.gates.push({ id: ++Board.gid, key: s.k * 10 + s.c, x: cx, y: ROW0 + ROWH * s.k + ROWH / 2, w, type, hit: 0 });
@@ -49,7 +55,7 @@
     }
     get busy() { return this.caps.length > 0; }
     drop(item, idx, n) {
-      const span = n > 1 ? (idx - (n - 1) / 2) * 88 : 0;
+      const span = n > 1 ? (idx - (n - 1) / 2) * 96 : 0;
       this.caps.push({ item, x: CD.clamp(CX + span + this.rng.range(-24, 24), X0 + R, X1 - R), y: Y0 + 10 - idx * 4,
         vx: this.rng.range(-30, 30), vy: 20, a: 0, still: 0, age: 0, passed: [] });
     }

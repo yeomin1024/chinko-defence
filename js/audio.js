@@ -1,4 +1,4 @@
-// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
+// VERSION: v4.0.0 — 2026-12-24 — 알까기 타워 디펜스로 개편
 // 효과음과 배경 음악을 WebAudio로 합성한다(외부 음원 없음).
 (function (CD) {
   'use strict';
@@ -26,7 +26,7 @@
   function tone(t, type, f0, f1, d, v, bus) { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + d); o.connect(env(t, v, d, bus)); o.start(t); o.stop(t + d); }
   function hiss(t, d, v, freq, type, bus) { const s = ac.createBufferSource(); s.buffer = noise; const f = ac.createBiquadFilter(); f.type = type || 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(60, freq * .25), t + d); s.connect(f); f.connect(env(t, v, d, bus)); s.start(t, Math.random() * .5, d); }
   const arp = (t, fs, gap, d, v, type) => fs.forEach((f, i) => tone(t + i * gap, type || 'square', f, f, d, v));
-  const GAP = { fire: .055, hit: .05, peg: .035, eshot: .08, boom: .07, kill: .05, clank: .08 };
+  const GAP = { fire: .055, hit: .05, peg: .035, eshot: .08, boom: .07, kill: .05, clank: .08, strike: .04, clack: .04, slash: .07, nova: .1, parry: .05, chip: .06 };
   const SFX = {
     fire: (t, o) => { const w = o.w; if (w === 'laser') tone(t, 'sawtooth', 1500, 380, .1, .07); else if (w === 'rocket' || w === 'homing') hiss(t, .22, .2, 1600); else if (w === 'flame') hiss(t, .12, .08, 900); else if (w === 'shotgun') { hiss(t, .2, .32, 2600); tone(t, 'square', 160, 50, .1, .12); } else { hiss(t, .06, .16, 4200); tone(t, 'square', 320, 90, .05, .06); } },
     hit: t => tone(t, 'square', 210, 110, .04, .05), clank: t => tone(t, 'triangle', 1400, 900, .07, .12),
@@ -36,6 +36,9 @@
     gate: (t, o) => arp(t, [523, 659, 784, 1047].slice(0, 1 + (o.grade || 2)), .055, .13, .1), loot: t => arp(t, [660, 880], .06, .1, .07, 'triangle'), hopper: t => tone(t, 'triangle', 900, 500, .06, .1),
     pick: (t, o) => { arp(t, [392, 523, 659, 784, 1047].slice(0, 2 + (o.grade || 1)), .06, .16, .11); }, fizzle: t => tone(t, 'triangle', 480, 160, .12, .05),
     hurt: t => { tone(t, 'sawtooth', 380, 70, .3, .22); hiss(t, .2, .25, 900); }, block: t => tone(t, 'triangle', 900, 1500, .12, .16), heal: t => arp(t, [523, 784], .08, .16, .09, 'triangle'),
+    strike: (t, o) => { tone(t, 'triangle', o.big ? 260 : 420, 70, .12, o.big ? .34 : .2); hiss(t, .06, .22, 3000); }, clack: t => { tone(t, 'sine', 2300, 1500, .05, .2); tone(t, 'triangle', 900, 500, .04, .12); }, launch: t => tone(t, 'triangle', 240, 760, .12, .16), land: t => tone(t, 'sine', 240, 110, .09, .14), summon: t => arp(t, [523, 784], .05, .1, .08),
+    ko: t => { tone(t, 'square', 300, 1500, .28, .13); hiss(t, .2, .25, 2400); }, merge: t => arp(t, [523, 659, 784, 1047, 1319], .05, .22, .13), react: t => { hiss(t, .4, .32, 2200); arp(t, [330, 494, 740], .04, .2, .1, 'sawtooth'); }, target: t => arp(t, [988, 1319], .07, .18, .12), mgate: t => arp(t, [659, 988], .04, .1, .08), boost: t => tone(t, 'sawtooth', 300, 1400, .16, .09), portal: t => tone(t, 'sine', 300, 1300, .2, .14), combo: t => arp(t, [784, 988, 1175], .04, .1, .09), flip: t => tone(t, 'square', 150, 90, .06, .16), drain: t => tone(t, 'triangle', 400, 90, .3, .1),
+    skill: t => { arp(t, [262, 392, 523, 784], .05, .3, .13, 'sawtooth'); hiss(t, .5, .25, 1800); }, bowl: t => tone(t, 'sine', 70, 45, 1.6, .5), slash: t => hiss(t, .07, .14, 5200, 'highpass'), nova: t => tone(t, 'sine', 1400, 500, .2, .06), breach: t => { tone(t, 'sawtooth', 200, 50, .4, .25); hiss(t, .3, .3, 700); }, stun: t => tone(t, 'triangle', 700, 200, .25, .1), parry: t => tone(t, 'triangle', 1800, 2400, .05, .1), coin: t => arp(t, [988, 1319], .05, .08, .06),
     jump: t => tone(t, 'square', 230, 430, .09, .04), warning: t => { for (let i = 0; i < 4; i++) tone(t + i * .42, 'sawtooth', 480, 300, .34, .12); }, beam: t => { tone(t, 'sawtooth', 1300, 90, .45, .2); hiss(t, .4, .25, 3000); },
     fever: t => arp(t, [523, 659, 784, 1047, 784, 1047, 1319], .07, .2, .12), synergy: t => arp(t, [440, 554, 659, 880], .07, .25, .1, 'sawtooth'), clear: t => arp(t, [523, 523, 659, 784, 1047], .12, .3, .12), death: t => arp(t, [392, 330, 262, 196], .16, .35, .14, 'sawtooth'), chain: t => tone(t, 'sawtooth', 2200, 500, .07, .05), ui: t => tone(t, 'square', 700, 900, .05, .06), stomp: t => tone(t, 'sine', 90, 34, .22, .35),
   };

@@ -1,26 +1,22 @@
-// VERSION: v2.0.0 — 2026-12-22 — 세로 화면용으로 재작성
-// 자동 플레이 봇: 타이틀 화면 시연과 난이도 측정(tests/balance.js)에 사용한다.
+// VERSION: v4.0.0 — 2026-12-24 — 알까기 타워 디펜스용으로 재작성
+// 자동 플레이 봇: 타이틀 시연과 난이도 측정용. skill이 낮을수록 행동이 뜸하고 조준이 흔들린다.
 (function (CD) {
   'use strict';
   CD.bot = function (sim, mem) {
-    const p = sim.p, sk = mem.skill === undefined ? 1 : mem.skill, S = CD.Sim, inp = { dx: 0, dy: 0, cur: { on: false } };
-    const score = i => { const D = CD.ITEM[i.id]; return i.grade * 10 + (D.type === 'device' ? -8 : D.type === 'stat' ? 3 : i.id === 'heal' ? (p.hp < 3 ? 25 : p.hp < p.s.maxHp ? 4 : -9) : 0); };
-    let tx = p.x, best = null;
-    for (const d of sim.drops) if (!best || score(d.item) > score(best.item)) best = d;
-    if (best && best.y > 440) tx = best.x;
-    else { let e = null, q = -1e9; for (const x of sim.enemies) { const v = x.y - Math.abs(x.x - p.x) * .7 + (x.boss ? 60 : 0); if (x.y > 14 && x.y < p.y - 30 && v > q) { q = v; e = x; } } if (e) tx = e.x; }
-    const py = p.y - 14, danger = x => {
-      let s = 0;
-      for (const b of sim.bullets) { if (b.boom) { if (Math.hypot(b.tx - x, b.ty - py) < b.boom + 10) s += 1.3; continue; } for (let t = .04; t < .6; t += .08) if (Math.abs(b.x + b.vx * t - x) < 13 && Math.abs(b.y + b.vy * t - py) < 17) s += 1.2 - t; }
-      for (const e of sim.enemies) if (Math.abs(e.x - x) < e.w * .4 + 12 && e.y > p.y - 110 && e.y < p.y + 20) s += 2;
-      for (const w of sim.waves) if (w.y < p.y && w.y > p.y - 260 && Math.abs(x - w.gx) > w.gw / 2 - 8) s += 1 + Math.abs(x - w.gx) / 90;
-      for (const m of sim.beams) if (Math.abs(x - m.x) < m.w / 2 + 8) s += 2;
-      return s;
-    };
-    let bx = p.x, bs = 1e9;
-    for (let o = -132; o <= 132; o += 12) { const x = CD.clamp(p.x + o, S.ZONE.x0, S.ZONE.x1), s = danger(x) * 60 * sk + Math.abs(x - tx) * .3 + Math.abs(o) * .06; if (s < bs) { bs = s; bx = x; } }
-    inp.dx = CD.clamp(bx - p.x, -4.5, 4.5) - (p.tx - p.x);
-    const b = sim.board; if (b.busy && p.energy > 0 && b.device !== 'paddle') { const c = b.caps[0], g = b.gates.filter(g => g.y > c.y && !c.passed.includes(g.id)).sort((a, z) => a.y - z.y)[0]; if (g) inp.cur = { x: g.x, y: g.y + 4, on: true }; }
+    const sk = mem.skill === undefined ? 1 : mem.skill, S = CD.Sim, inp = { flip: [0, 0] }; mem.t = mem.t === undefined ? 1 : mem.t - 1 / 60;
+    for (const b of sim.balls) if (b.vy > 0 && b.y > 478 && b.y < 512) inp.flip[b.x < 180 ? 0 : 1] = Math.random() < .25 + .5 * sk ? 1 : 0;
+    if (mem.t > 0) return inp; mem.t = (1.7 - .9 * sk) * (.7 + Math.random() * .6);
+    const score = i => { const D = CD.ITEM[i.id]; return i.grade * 10 + (D.type === 'device' ? -12 : D.cat === 'hero' ? 7 : D.type === 'stat' ? 5 : 0) + (i.id === 'heal' ? (sim.p.hp < 4 ? 25 : -6) : 0); };
+    if (sim.drops.length && !sim.board.busy) { sim.pick(sim.drops.slice().sort((a, b) => score(b.item) - score(a.item))[0]); return inp; }
+    if (sim.canSummon()) { sim.summon(); return inp; }
+    if (sim.charge >= S.SKILL_NEED && sim.enemies.length > 4) { sim.skill(); return inp; }
+    const err = (Math.random() - .5) * (.5 - .36 * sk), go = (h, x, y, p) => { const o = h.field ? h : S.PAD; sim.flick(h, Math.atan2(y - o.y, x - o.x) + err, p); }, bench = sim.bench[0];
+    const low = sim.enemies.filter(e => e.y > 30).sort((a, b) => b.y - a.y), all = sim.heroes.filter(h => !h.ghost && !h.fly && sim.canFlick(h));
+    if (mem.lazy) { if (bench) go(bench, 60 + Math.random() * 240, 300, .5); return inp; }   // 비교용: 배치만 하고 다시 튕기지 않는다
+    for (const h of all) { const m = sim.heroes.find(o => o !== h && o.field && !o.fly && !o.ghost && o.id === h.id && o.star === h.star && o.star < CD.STAR_MAX); if (m) { go(h, m.x, m.y, .75); return inp; } }
+    if (bench) { const e = low[0]; go(bench, e ? e.x : 90 + Math.random() * 180, e ? e.y - 14 : 260, e ? .85 : .55); return inp; }
+    if (sim.total >= sim.p.s.cap && sim.gold > sim.cost + 10) { const w = sim.heroes.filter(h => !h.fly && !h.ghost).sort((a, b) => a.star - b.star)[0]; if (w && w.star === 1) sim.sell(w); return inp; }
+    const e = low[0]; if (e) { const c = all.filter(h => h.y > e.y - 60 || h.ki < 4).sort((a, b) => a.ki - b.ki + (Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y)) / 40)[0]; if (c && (c.ki < 8 || e.y > 380)) go(c, e.x, e.y - e.h / 2, .9); }
     return inp;
   };
 })(globalThis.CD = globalThis.CD || {});

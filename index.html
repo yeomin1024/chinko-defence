@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<!-- VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제 (변경 이력: CHANGELOG.md) -->
+<!-- VERSION: v4.0.0 — 2026-12-24 — 알까기 타워 디펜스로 개편 (변경 이력: CHANGELOG.md) -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <title>파칭코 디펜스</title>
-<meta name="claude:search" content="세로 화면 모바일용 픽셀 아트 로그라이크 디펜스 게임. 아래쪽 병사를 손가락 드래그로 움직이면 자동으로 위를 향해 쏘고, 몬스터와 보스가 화면 맨 위에서 내려오고, 전장 가운데 파칭코 봉에 튕기며 떨어지는 전리품 셋 중 하나를 골라 먹어 강해진다. 플링코를 섞은 슈팅 게임. Portrait pachinko roguelite lane shooter.">
+<meta name="claude:search" content="세로 화면 모바일용 픽셀 아트 로그라이크. 영웅 알을 당겨 튕기는 알까기, 멈춘 자리에서 싸우는 캐릭터 타워 디펜스, 봉과 범퍼와 플리퍼의 핀볼과 파칭코를 한 게임으로 묶었다. 합체, 원소 반응, 시너지, 장외 KO, 777 핀볼 피버, 보스전. Marble flicking tower defense with pinball and pachinko, auto-battler synergies and merging.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="css/style.css">
@@ -15,7 +15,8 @@
     <canvas id="game" width="720" height="1280" aria-label="파칭코 디펜스 게임 화면"></canvas>
   </div>
   <section id="hud" aria-label="상태">
-    <div id="arms"></div>
+    <button id="bSummon"></button>
+    <button id="bSkill"></button>
     <div id="build"></div>
     <nav>
       <button id="bPause">일시정지</button>

@@ -1,4 +1,4 @@
-// VERSION: v3.0.0 — 2026-12-22 — 봉만 세운 전장, 몬스터는 맨 위에서, 카드 삭제
+// VERSION: v4.0.0 — 2026-12-24 — 알까기 타워 디펜스로 개편
 // 입력, 고정 시간 루프, DOM UI, 저장(localStorage). 게임 규칙은 sim.js에만 둔다.
 (function (CD) {
   'use strict';
@@ -12,7 +12,7 @@
       if (!Number.isFinite(store.coins)) store.coins = 0;
       if (!Array.isArray(store.unlocked)) store.unlocked = ['hana'];
       if (!CD.CHARS[store.char]) store.char = 'hana';
-      if (store.run && Array.isArray(store.run.relics)) store.run.relics = store.run.relics.filter(r => CD.RELIC[r]);   // v2에서 없어진 유물(욕심쟁이 장갑) 제거
+      if (store.run && store.run.v !== 2) { Log.info('SAVE', { event: 'old_run_dropped', reason: '규칙이_다른_이전_버전의_판' }); store.run = null; }   // 구슬, 강화, 해금은 유지된다
       if (store.run && !CD.Sim.validSave(store.run)) { Log.warn('SAVE', { reason: '저장된_판이_손상됨', next: '이어하기_비활성화' }); store.run = null; }
     }
   } catch (e) { Log.warn('SAVE', { stage: 'load', error: e.message, next: '기본값으로_시작' }); }
@@ -23,42 +23,45 @@
 
   const cv = $('game'), rd = new CD.Renderer(cv), over = $('over'); let sim, demo = true, paused = false, state = 'title', mem = {}, daily = false, seenWin = false, slow = 0;
   A.muted = !!store.muted;
-  const keys = new Set(); const drag = { id: null, x: 0, y: 0, dx: 0, dy: 0 }, ctl = { id: null, x: 180, y: 140 }; let acc = 0, last = 0, hudT = 0;
+  const keys = new Set(); const aim = { id: null, h: null, x: 0, y: 0, p: 0, ang: 0 }, ctl = { id: null, x: 180, y: 300 }, fl = new Map(), fk = [0, 0]; let sel = null; let acc = 0, last = 0, hudT = 0;
 
   // ── 입력: e.code를 써서 한글 입력 상태에서도 WASD가 동작한다 ──
-  const MAP = { KeyA: 'left', KeyD: 'right', KeyW: 'up', KeyS: 'down', ArrowLeft: 'cl', ArrowRight: 'cr', ArrowUp: 'cu', ArrowDown: 'cd' };
+  const MAP = { KeyA: 'fl', KeyD: 'fr', ArrowLeft: 'cl', ArrowRight: 'cr', ArrowUp: 'cu', ArrowDown: 'cd' };
   addEventListener('keydown', e => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.code === 'KeyL') { $('log').hidden = !$('log').hidden; showLog(); return; }
     if (e.code === 'KeyM') return toggleMute();
     if (e.code === 'KeyF' && !e.repeat) return full();
     if (state === 'play' || state === 'pause') { if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) { e.preventDefault(); return pause(state === 'play'); } }
-    if (state === 'play') { const k = MAP[e.code]; if (k) { e.preventDefault(); keys.add(k); } else if (e.code === 'Space') e.preventDefault(); return; }
+    if (state === 'play') { const k = MAP[e.code]; if (k) { e.preventDefault(); keys.add(k); } else if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) summon(); } else if (e.code === 'KeyQ' && !e.repeat) skill(); return; }
     // 스페이스바 연타가 보상 카드나 재도전 버튼을 눌러버리지 않게 막는다
     if (e.code === 'Space' && (state === 'choose' || state === 'over')) { e.preventDefault(); return; }
     const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code]; if (n !== undefined && !e.repeat) { const b = over.querySelectorAll('.card')[n]; if (b) b.click(); }
   });
   addEventListener('keyup', e => { if (e.code === 'Space' && (state === 'choose' || state === 'over')) e.preventDefault(); const k = MAP[e.code]; if (k) keys.delete(k); });
-  const release = () => { keys.clear(); drag.id = ctl.id = null; drag.dx = drag.dy = 0; };
+  const release = () => { keys.clear(); aim.id = aim.h = ctl.id = null; aim.p = 0; fl.clear(); };
   addEventListener('blur', () => { release(); if (state === 'play') pause(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pause(true); });
-  // 터치/마우스: 캡슐이 봉 사이에 있을 때 봉 구역에서 시작하면 장치 조작, 그 밖에서는 어디든 드래그로 이동(손가락을 떼도 제자리).
-  // 손가락마다 따로 추적하므로 한 손으로 움직이며 다른 손으로 파칭코를 조작할 수 있다.
-  const DRAG_GAIN = 1.35, cab = $('cab'), at = e => { const r = cv.getBoundingClientRect(), k = CD.W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
+  // 터치/마우스: 영웅 알을 당겼다 놓으면 반대쪽으로 튕긴다(짧게 누르면 선택). 떨어진 전리품은 눌러서 고른다.
+  // 캡슐이 봉 사이에 있을 때 빈 곳을 누르면 조작 장치, 핀볼 피버 중에는 화면 좌우가 플리퍼다. 손가락마다 따로 추적한다.
+  const PULL = 105, DEAD = 12, cab = $('cab'), at = e => { const r = cv.getBoundingClientRect(), k = CD.W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
+  const heroAt = q => { let t = null, bd = 27 * 27; for (const h of sim.heroes) if (h.field && !h.ghost && !h.fly) { const d = CD.dist2(h.x, h.y, q.x, q.y); if (d < bd) { bd = d; t = h; } } if (!t && q.y > CD.Sim.LINE + 4 && Math.abs(q.x - CD.Sim.PAD.x) < 60) t = sim.bench[0] || null; return t; };
   cab.addEventListener('pointerdown', e => {
-    if (state !== 'play' || e.target.closest('button,pre')) return;
-    e.preventDefault(); const q = at(e);
-    const B = CD.Board, onPegs = q.y > B.Y0 - 16 && q.y < B.Y1 + 8;
-    if (onPegs && sim.board.busy && sim.board.energy > 0 && ctl.id === null) { ctl.id = e.pointerId; ctl.x = q.x; ctl.y = q.y; } else if (drag.id === null) { drag.id = e.pointerId; drag.x = q.x; drag.y = q.y; }
+    if (state !== 'play' || e.target.closest('button,pre')) return; e.preventDefault(); const q = at(e);
+    if (sim.tapPick(q.x, q.y)) return; if (sim.pin > 0 && q.y < CD.Sim.LINE + 4) { fl.set(e.pointerId, q.x < CD.W / 2 ? 0 : 1); return; }
+    const h = heroAt(q); if (h && aim.id === null) { Object.assign(aim, { id: e.pointerId, h, x: q.x, y: q.y, p: 0 }); return; }
+    if (sim.board.busy && sim.board.energy > 0 && ctl.id === null && q.y < CD.Sim.LINE) { ctl.id = e.pointerId; ctl.x = q.x; ctl.y = q.y; } sel = null; hudT = 0;
   });
-  addEventListener('pointermove', e => { if (e.pointerId !== drag.id && e.pointerId !== ctl.id) return; const q = at(e); if (e.pointerId === ctl.id) { ctl.x = q.x; ctl.y = q.y; } else { drag.dx += (q.x - drag.x) * DRAG_GAIN; drag.dy += (q.y - drag.y) * DRAG_GAIN; drag.x = q.x; drag.y = q.y; } });
-  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { if (e.pointerId === drag.id) drag.id = null; if (e.pointerId === ctl.id) ctl.id = null; });
+  addEventListener('pointermove', e => { if (e.pointerId === ctl.id) { const q = at(e); ctl.x = q.x; ctl.y = q.y; } else if (e.pointerId === aim.id) { const q = at(e), dx = aim.x - q.x, dy = aim.y - q.y, d = Math.hypot(dx, dy); aim.p = d < DEAD ? 0 : Math.min(1, d / PULL); aim.ang = Math.atan2(dy, dx); } });
+  const up = e => { if (e.pointerId === ctl.id) ctl.id = null; fl.delete(e.pointerId); if (e.pointerId !== aim.id) return; const h = aim.h, p = aim.p; aim.id = aim.h = null; aim.p = 0; hudT = 0; if (state !== 'play' || e.type === 'pointercancel') return; if (p > 0) { if (sim.flick(h, aim.ang, p)) sel = null; else rd.text(h.field ? h.x : CD.Sim.PAD.x, (h.field ? h.y : CD.Sim.PAD.y) - 24, h.stun > 0 ? '기절 중' : '숨 고르는 중', '#fff3d6', 13, .7); } else sel = sel === h ? null : h; };
+  for (const t of ['pointerup', 'pointercancel']) addEventListener(t, up);
   cab.addEventListener('contextmenu', e => e.preventDefault());
   function readInput(dt) {
     const arrows = keys.has('cl') || keys.has('cr') || keys.has('cu') || keys.has('cd'), cur = { on: arrows || ctl.id !== null };
     if (arrows) { const c = sim.board.cur, v = 330 * dt; cur.x = c.x + ((keys.has('cr') ? 1 : 0) - (keys.has('cl') ? 1 : 0)) * v; cur.y = c.y + ((keys.has('cd') ? 1 : 0) - (keys.has('cu') ? 1 : 0)) * v; } else if (cur.on) { cur.x = ctl.x; cur.y = ctl.y; }
-    const i = { left: keys.has('left'), right: keys.has('right'), up: keys.has('up'), down: keys.has('down'), dx: drag.dx, dy: drag.dy, cur }; drag.dx = drag.dy = 0; return i;
+    fk[0] = keys.has('fl') || (sim.pin > 0 && keys.has('cl')) ? 1 : 0; fk[1] = keys.has('fr') || (sim.pin > 0 && keys.has('cr')) ? 1 : 0; for (const v of fl.values()) fk[v] = 1; return { cur, flip: fk };
   }
+  const summon = () => { if (!demo && state === 'play' && sim.summon()) hudT = 0; }, skill = () => { if (!demo && state === 'play' && sim.skill()) hudT = 0; };
 
   // ── 메인 루프 ──
   const DT = 1 / 60;
@@ -67,12 +70,13 @@
     let dt = Math.min(.1, (now - last) / 1000 || 0); last = now;
     if (paused) { rd.draw(sim, 0, { demo }); return; }
     if (rd.stop > 0) { rd.stop -= dt; } else {
-      if (slow > 0) { slow -= dt; dt *= .35; }
+      if (slow > 0) { slow -= dt; dt *= .35; } else if (aim.p > 0 && !demo) dt *= .4;   // 조준하는 동안 느려진다
       acc += dt; let n = 0;
-      while (acc >= DT && n++ < 6) { acc -= DT; sim.step(DT, demo ? CD.bot(sim, mem) : readInput(DT)); if (demo && (sim.over || sim.mode === 'choose' || sim.t > 75)) startDemo(); }
+      while (acc >= DT && n++ < 6) { acc -= DT; sim.step(DT, demo ? CD.bot(sim, mem) : readInput(DT)); if (demo && (sim.over || sim.mode === 'choose' || sim.t > 100)) startDemo(); }
       if (n > 6) acc = 0;
     }
-    rd.draw(sim, dt, { demo });
+    if (sel && !sim.heroes.includes(sel)) sel = null; if (aim.h && !sim.heroes.includes(aim.h)) { aim.id = aim.h = null; aim.p = 0; }
+    rd.draw(sim, dt, { demo, sel: demo ? null : sel, aim: aim.h ? aim : null });
     if ((hudT -= dt) <= 0) { hudT = .1; hud(); A.intensity = state !== 'play' ? 0 : sim.boss || sim.warn > 0 ? 2 : sim.mode === 'wave' ? 1 : 0; }
   }
   function startDemo() { const lvl = Log.level; Log.level = 'OFF'; sim = new CD.Sim({ seed: Math.random() * 4294967296, char: store.char, hooks: { fx: (t, x, y, d) => { const p = A.play; A.play = () => {}; rd.fx(t, x, y, d); A.play = p; } } }); Log.level = lvl; demo = true; mem = {}; $('cab').className = 'demo'; }
@@ -83,11 +87,16 @@
   const pic = (src) => { const c = S.mk(src.width, src.height); c.getContext('2d').drawImage(src, 0, 0); c.style.imageRendering = 'pixelated'; return c; };
   function hud() {
     if (demo) return;
-    const p = sim.p, e = Math.ceil(p.energy);
-    put('arms', [e, p.device].join(), () => [h('b', {}, CD.DEVICES[p.device] + ' ' + e + '초'), h('div', { cls: 'bar' }, h('i', { css: `width:${e / CD.Board.DEVICE_MAX * 100}%` })), h('span', {}, e ? '봉 구역을 눌러 조작' : '보라색 아이템 필요')]);
-    put('build', JSON.stringify(p.picks) + sim.relics + p.s.syn.map(s => s.id), () => { const a = build(); return a.length ? a : h('p', {}, '획득한 강화가 여기에 쌓입니다.'); });
+    const p = sim.p, sb = $('bSummon'), kb = $('bSkill'), cs = sim.canSummon(), full = sim.total >= p.s.cap, ch = Math.floor(sim.charge / CD.Sim.SKILL_NEED * 100);
+    put('bSummon', [sim.cost, sim.total, p.s.cap, full].join(), () => [h('b', {}, '영웅 소환'), h('span', {}, full ? `정원 ${sim.total}/${p.s.cap}` : `${sim.cost} 골드 · ${sim.total}/${p.s.cap}`)]); sb.classList.toggle('off', !cs);
+    put('bSkill', ch, () => [h('b', {}, CD.CHARS[sim.charId].skill), h('span', {}, ch >= 100 ? '준비 완료!' : ch + '%')]); kb.style.setProperty('--q', ch + '%'); kb.classList.toggle('ready', ch >= 100);
+    if (sel) { const D = CD.HEROES[sel.id], T = CD.TRAITS, ki = Math.floor(sel.ki); put('build', 'sel' + [sel.uid, sel.star, ki, sel.field, sim.total], () => [h('div', { cls: 'info' }, h('b', {}, `${D.name} ${sel.star}성`), h('em', { css: 'background:' + T[D.el].col }, T[D.el].name), h('em', { css: 'background:' + T[D.cl].col }, T[D.cl].name), h('span', {}, D.desc + (ki ? ` · 기세 ${ki}` : '')), sim.total > 1 ? btn(`판매 +${6 * Math.pow(2, sel.star - 1)}`, () => { if (sim.sell(sel)) { sel = null; hudT = 0; } }, 'mini') : null)]); return; }
+    put('build', JSON.stringify([sim.count, sim.relics, p.picks, p.energy > 0 && p.device, Math.ceil(p.energy)]), () => { const a = build(); return Object.keys(sim.count).length ? a : [...a, h('p', {}, '영웅을 전장에 내보내면 시너지가 켜집니다.')]; });
   }
-  const build = () => [...sim.p.s.syn.map(s => h('span', { cls: 's', title: s.need }, s.name)), ...sim.relics.map(r => h('span', { cls: 'r', title: CD.RELIC[r].desc }, CD.RELIC[r].name)), ...Object.entries(sim.p.picks).filter(([k]) => CD.ITEM[k].type === 'stat').map(([k, n]) => h('span', { title: CD.ITEM[k].name + ' ' + n + '개' }, pic(S.icon(k)), CD.ITEM[k].s, n > 1 ? h('i', {}, n) : null))];
+  const trait = ([id, n]) => { const T = CD.TRAITS[id], on = n >= 2; return h('span', { css: on ? `background:${T.col};color:#fff` : '', title: `2명: ${T.t2} / 3명: ${T.t3}` }, T.name, h('i', {}, n >= 3 ? '3' : `${n}/${n >= 2 ? 3 : 2}`)); };
+  const build = full => [...Object.entries(sim.count).sort((a, b) => b[1] - a[1]).map(trait), sim.p.energy > 0 ? h('span', { cls: 'd' }, `${CD.DEVICES[sim.p.device]} ${Math.ceil(sim.p.energy)}초`) : null, ...sim.relics.map(r => h('span', { cls: 'r', title: CD.RELIC[r].desc }, CD.RELIC[r].name)), ...Object.entries(sim.p.picks).filter(([k]) => CD.ITEM[k].type === 'stat').map(([k, n]) => h('span', { title: CD.ITEM[k].name + ' ' + n + '개' }, pic(S.icon(k)), CD.ITEM[k].s, n > 1 ? h('i', {}, n) : null))].filter(Boolean);
+  // 일시정지 화면: 켜진 시너지와 이번 판 영웅 목록
+  const detail = () => h('div', { cls: 'detail' }, h('div', { cls: 'chips' }, build()), ...sim.p.s.on.map(o => { const T = CD.TRAITS[o.slice(0, -1)], k = o.slice(-1); return h('p', {}, h('b', { css: 'color:' + (T.lit || '#ffd23f') }, `${T.name} ${k}`), ' ' + T['t' + k]); }), h('div', { cls: 'pool' }, sim.pool.map(id => h('div', {}, pic(S.marble(id)), h('b', {}, CD.HEROES[id].name), h('span', {}, CD.TRAITS[CD.HEROES[id].el].name + ' ' + CD.TRAITS[CD.HEROES[id].cl].name)))));
 
   // ── 화면(레이어) ──
   function layer(cls, ...kids) { over.className = 'layer on ' + (cls || ''); over.replaceChildren(...kids.filter(Boolean)); over.scrollTop = 0; const f = over.querySelector('[data-focus]'); if (f) f.focus({ preventScroll: true }); }
@@ -104,12 +113,12 @@
     }));
     const r = store.run, dl = store.daily && store.daily.date === today() ? ` (최고 ${store.daily.score.toLocaleString('ko-KR')})` : '';
     layer('title', h('div', {}, h('h1', {}, '파칭코', h('br'), '디펜스'),
-      h('p', {}, '드래그로 움직이며 몬스터를 막고, 봉을 타고 떨어지는 전리품 셋 중 하나를 골라 먹으세요.'), chars,
+      h('p', {}, '영웅 알을 당겨 튕기세요. 부딪혀 날리고, 봉에 튕겨 강해지고, 멈춘 자리에서 타워가 됩니다.'), chars,
       h('div', { cls: 'row2' }, r ? btn(`이어하기 · 스테이지 ${r.stage}`, () => begin({ save: r }), 'go', { 'data-focus': 1 }) : null, btn(r ? '새 게임' : '게임 시작', () => begin({}), r ? '' : 'go', r ? {} : { 'data-focus': 1 }), btn('오늘의 도전' + dl, () => begin({ seed: CD.hashSeed(today()), daily: true })), btn(`강화 상점 · 구슬 ${Math.floor(store.coins)}`, shop), btn('도움말', () => help(title))),
-      h('div', { cls: 'keys' }, K('드래그', '이동'), K('봉 구역 누르기', '파칭코 조작'), h('span', {}, store.best ? `최고 점수 ${store.best.toLocaleString('ko-KR')}` : '공격은 자동'))));
+      h('div', { cls: 'keys' }, K('당겼다 놓기', '발사'), K('같은 알끼리', '합체'), h('span', {}, store.best ? `최고 점수 ${store.best.toLocaleString('ko-KR')}` : '타워 공격은 자동'))));
   }
   function begin(o) {
-    A.init(); A.playing = true; A.intensity = 1; daily = !!o.daily; seenWin = !!(o.save && o.save.stage > 5); demo = false; $('cab').className = ''; rd.parts.length = 0; rd.banner = null; acc = 0; release();
+    A.init(); A.playing = true; A.intensity = 1; sel = null; daily = !!o.daily; seenWin = !!(o.save && o.save.stage > 5); demo = false; $('cab').className = ''; rd.parts.length = 0; rd.banner = null; acc = 0; release();
     if (!o.save) store.runs++;
     if (o.save && o.save.daily) daily = true;
     const seed = o.save ? o.save.seed : o.seed !== undefined ? o.seed : (Math.random() * 4294967296) >>> 0;
@@ -128,7 +137,7 @@
     const nx = CD.STAGES[sim.stage % CD.STAGES.length];
     layer('mid', h('h2', {}, `다음: ${nx.name}`), h('p', {}, '가는 길에 따라 위험과 보상이 달라집니다.'), h('div', { cls: 'cards' }, sim.routePick.map((id, i) => { const R = CD.ROUTES[id], b = btn('', () => { hide(); state = 'play'; release(); sim.takeRoute(id); }, 'card', i ? {} : { 'data-focus': 1 }); b.append(h('kbd', {}, i + 1), h('b', {}, R.name), h('small', {}, R.desc)); return b; })));
   }
-  const stats = () => { const m = Math.floor(sim.t / 60), s = Math.floor(sim.t % 60); return h('div', { cls: 'sum' }, [[Math.floor(sim.score).toLocaleString('ko-KR'), '점수'], [sim.stage + '-' + Math.min(7, sim.stepI + 1), '도달'], [sim.kills, '처치'], [sim.bestCombo, '최고 연속'], [`${m}:${String(s).padStart(2, '0')}`, '시간'], ['+' + Math.floor(sim.coins), '구슬']].map(([b, t]) => h('div', {}, h('b', {}, b), h('span', {}, t)))); };
+  const stats = () => { const m = Math.floor(sim.t / 60), s = Math.floor(sim.t % 60); return h('div', { cls: 'sum' }, [[Math.floor(sim.score).toLocaleString('ko-KR'), '점수'], [sim.stage + '-' + Math.min(7, sim.stepI + 1), '도달'], [sim.kills, '처치'], [sim.kos, '장외 KO'], [sim.merges, '합체'], [sim.bestBounce, '최고 튕김'], [`${m}:${String(s).padStart(2, '0')}`, '시간'], ['+' + Math.floor(sim.coins), '구슬']].map(([b, t]) => h('div', {}, h('b', {}, b), h('span', {}, t)))); };
   function finish(win) {
     if (state === 'over') return; state = 'over'; A.playing = false; release(); const sc = Math.floor(sim.score), rec = sc > store.best;
     store.coins += Math.floor(sim.coins); store.best = Math.max(store.best, sc); store.bestStage = Math.max(store.bestStage, sim.stage); store.run = null;
@@ -143,16 +152,17 @@
   function help(back) {
     const D = (a, b) => [h('dt', {}, a), h('dd', {}, b)], cat = (id, t) => h('div', {}, pic(S.capsule(id)), h('b', { css: 'color:' + CD.CATS[CD.ITEM[id].cat].lit }, CD.CATS[CD.ITEM[id].cat].name), h('span', {}, t));
     layer('mid', h('h2', {}, '노는 법'),
-      h('dl', {}, D('이동', '화면 아무 곳이나 드래그. 손가락이 캐릭터를 가리지 않게 아래쪽을 쓰면 편합니다'), D('공격', '자동. 적과 세로줄을 맞추면 맞습니다'), D('전리품', '세 개가 봉에 튕기며 떨어집니다. 하나를 먹으면 나머지는 사라지니 골라서 드세요'), D('파칭코', '조작 시간이 남아 있고 캡슐이 떨어질 때 봉 구역을 누르거나 문지르기'), D('구간', '초록 +1, 금색 +2, 분홍은 다른 아이템으로 변신하며 +1. 9초마다 위치가 바뀌고, 7번 지나면 피버'), D('키보드', 'WASD 이동, 화살표 파칭코, P 일시정지, M 소리, L 로그')),
-      h('div', { cls: 'cats' }, cat('mg', '네모, 빨강'), cat('rate', '동그라미, 파랑'), cat('heal', '육각형, 초록'), cat('magnet', '마름모, 보라')), btn('돌아가기', back, 'go', { 'data-focus': 1 }));
+      h('dl', {}, D('발사', '영웅 알을 누르고 당겼다 놓으면 반대쪽으로 튕깁니다. 발사대의 새 영웅도, 전장에 멈춘 영웅도 다시 튕길 수 있습니다'), D('알까기', '세게 부딪힐수록 아프고 멀리 밀립니다. 판 옆이나 위로 밀어내면 장외 KO, 골드 2배'), D('타워', '멈춘 영웅은 자동으로 공격합니다. 전사는 길을 막습니다'), D('기세', '튕길 때마다 쌓여 공격이 강해지고, 시간이 지나면 식습니다'), D('합체', '같은 영웅, 같은 별끼리 부딪히면 별이 오릅니다'), D('반응', '원소가 다른 영웅끼리 부딪히면 증기 폭발, 과부하 같은 원소 반응이 터집니다'), D('시너지', '같은 원소나 직업의 서로 다른 영웅이 2명, 3명 모이면 켜집니다'), D('777', '표적 7을 모두 맞히면 핀볼 피버. 화면 좌우를 눌러 플리퍼로 구슬을 칩니다'), D('전리품', '봉을 타고 떨어진 셋 중 하나를 누릅니다. 알로 맞히면 등급이 오릅니다'), D('방어선', '몬스터가 아래 줄을 넘으면 목숨을 잃습니다'), D('키보드', 'Space 소환, Q 필살기, A와 D 플리퍼, P 일시정지, M 소리, L 로그')),
+      h('div', { cls: 'cats' }, cat('ticket', '네모'), cat('dmg', '동그라미'), cat('impact', '오각형'), cat('heal', '육각형'), cat('magnet', '마름모')), h('div', { cls: 'detail' }, Object.entries(CD.REACT).map(([k, R]) => h('p', {}, h('b', { css: 'color:' + R.col }, R.name), ' ' + k.split('+').map(x => CD.TRAITS[x].name).join(' + ')))), btn('돌아가기', back, 'go', { 'data-focus': 1 }));
   }
   function pause(on) {
-    if (on) { if (sim.over || sim.mode === 'choose') return; state = 'pause'; paused = true; A.playing = false; release(); layer('mid', h('h2', {}, '일시정지'), h('div', { cls: 'row2' }, btn('계속하기', () => pause(false), 'go', { 'data-focus': 1 }), btn('도움말', () => help(() => pause(true))), btn('타이틀로', title)), h('div', { cls: 'chips' }, build()), h('p', {}, `타이틀로 나가도 스테이지 ${sim.stage} 처음부터 이어할 수 있습니다.`)); }
+    if (on) { if (sim.over || sim.mode === 'choose') return; state = 'pause'; paused = true; A.playing = false; release(); layer('mid', h('h2', {}, '일시정지'), h('div', { cls: 'row2' }, btn('계속하기', () => pause(false), 'go', { 'data-focus': 1 }), btn('도움말', () => help(() => pause(true))), btn('타이틀로', title)), detail(), h('p', {}, `타이틀로 나가도 스테이지 ${sim.stage} 처음부터 이어할 수 있습니다.`)); }
     else { state = 'play'; paused = false; A.playing = true; hide(); }
   }
   function toggleMute() { A.init(); A.mute(!A.muted); store.muted = A.muted; persist(); label(); }
   const label = () => { $('bMute').textContent = A.muted ? '소리 끔' : '소리 켬'; };
   function full() { try { const p = document.fullscreenElement ? document.exitFullscreen() : $('cab').requestFullscreen(); if (p && p.catch) p.catch(e => Log.warn('UI', { event: 'fullscreen', error: e.message })); } catch (e) { Log.warn('UI', { event: 'fullscreen', error: e.message }); } }
+  $('bSummon').onclick = e => { e.currentTarget.blur(); summon(); }; $('bSkill').onclick = e => { e.currentTarget.blur(); skill(); };
   $('bPause').onclick = e => { e.currentTarget.blur(); if (state === 'play') pause(true); else if (state === 'pause') pause(false); }; $('bMute').onclick = e => { e.currentTarget.blur(); toggleMute(); }; $('bFull').onclick = e => { e.currentTarget.blur(); full(); };
   new ResizeObserver(() => rd.resize()).observe(cv);
   Log.info('BOOT', { version: CD.VERSION, log_level: lv, saved_run: !!store.run, coins: store.coins });
