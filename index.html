@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<!-- VERSION: v4.0.0 — 2026-12-24 — 알까기 타워 디펜스로 개편 (변경 이력: CHANGELOG.md) -->
+<!-- VERSION: v5.0.0 — 2026-12-24 — 디펜스/알까기 구역 분리, 대규모 물량, 핀볼 장치 (변경 이력: CHANGELOG.md) -->
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <title>파칭코 디펜스</title>
-<meta name="claude:search" content="세로 화면 모바일용 픽셀 아트 로그라이크. 영웅 알을 당겨 튕기는 알까기, 멈춘 자리에서 싸우는 캐릭터 타워 디펜스, 봉과 범퍼와 플리퍼의 핀볼과 파칭코를 한 게임으로 묶었다. 합체, 원소 반응, 시너지, 장외 KO, 777 핀볼 피버, 보스전. Marble flicking tower defense with pinball and pachinko, auto-battler synergies and merging.">
+<meta name="claude:search" content="세로 화면 모바일용 픽셀 아트 로그라이크. 영웅 알을 당겨 튕기는 알까기, 멈춘 자리에서 싸우는 캐릭터 타워 디펜스, 범퍼와 회전막대와 사출구가 있는 핀볼과 파칭코를 한 게임으로 묶었다. 합체, 원소 반응, 시너지, 수백 마리 물량전, 777 멀티볼, 보스전. Marble flicking tower defense with pinball and pachinko, auto-battler synergies and merging.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="css/style.css">
@@ -15,7 +15,7 @@
     <canvas id="game" width="720" height="1280" aria-label="파칭코 디펜스 게임 화면"></canvas>
   </div>
   <section id="hud" aria-label="상태">
-    <button id="bSummon"></button>
+    <div id="heroes" aria-label="영웅 소환"></div>
     <button id="bSkill"></button>
     <div id="build"></div>
     <nav>

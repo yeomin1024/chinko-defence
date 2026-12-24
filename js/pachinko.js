@@ -1,131 +1,58 @@
-// VERSION: v4.0.0 — 2026-12-24 — 알까기 타워 디펜스로 개편
-// 전장 장치: 봉, 범퍼, 강화 구간, 777 표적, 포털, 가속판과 전리품 캡슐 물리. 영웅 알의 물리는 sim.js가 이 배치를 함께 쓴다.
+// VERSION: v5.0.0 — 2026-12-24 — 촘촘한 봉을 걷어내고 핀볼 장치 배치로 교체
+// 알까기 구역의 핀볼 장치: 봉, 범퍼, 킥커, 회전막대, 스피너, 사출구, 포털, 가속판, 777 표적, 강화 구간.
+// 영웅 알, 핀볼 구슬, 전리품, 밀려난 적이 모두 collide() 하나를 함께 쓴다.
 (function (CD) {
   'use strict';
-  const X0 = 12, X1 = 348, Y0 = 176, Y1 = 452, R = 11, CX = (X0 + X1) / 2, W2 = X0 + X1;          // 보드 내부 영역, 캡슐 반지름
-  const COL = (X1 - X0) / 6, ROW0 = 200, ROWH = 46, ROWS = 6;
-  const GRAV = 215, VMAX = 215, GATE_PERIOD = 9, PADDLE_W = 84, GATE_W = 80;
-  const DEVICE_MAX = 60;
+  const X0 = 12, X1 = 348, CX = 180, DZ = 452;                    // DZ: 이 선 아래는 디펜스 구역(장치 없음)
+  const GATE_PERIOD = 9, GATE_W = 84, DEVICE_MAX = 60;
+  // 좌우 대칭 배치. 가운데와 양옆에 넓은 길을 남겨 겨냥한 대로 나가게 한다.
+  const m = a => a.flatMap(([x, ...r]) => [[x, ...r], [360 - x, ...r]]);
+  const LAYOUT = [
+    { bump: [[180, 205], ...m([[88, 285]])], peg: m([[40, 190]]), sling: 1, spin: [[180, 320]], rotor: [], hole: [], portal: [], boost: [] },
+    { bump: m([[110, 215]]), peg: m([[60, 310]]), sling: 1, spin: [[180, 160]], rotor: [], hole: [[180, 300]], portal: [[40, 160], [320, 380]], boost: [] },
+    { bump: m([[70, 195]]), peg: [], sling: 1, spin: m([[116, 345]]), rotor: [[180, 250, 44, 1.6]], hole: [], portal: [], boost: m([[36, 330]]) },
+    { bump: [[180, 330]], peg: m([[40, 300]]), sling: 1, spin: [[180, 245]], rotor: [[96, 225, 36, 1.8], [264, 225, 36, -1.8]], hole: [[180, 165]], portal: [[36, 160], [324, 385]], boost: [] },
+    { bump: [[180, 180], ...m([[100, 235]])], peg: [], sling: 1, spin: m([[60, 320]]), rotor: [[180, 318, 42, 2]], hole: m([[34, 200]]), portal: [], boost: m([[126, 400]]) },
+  ];
+  const SPOTS = [[70, 150], [180, 140], [290, 150], [180, 268], [60, 250], [300, 250], [180, 385], [90, 370], [270, 370]];
 
   class Board {
     constructor(rng, hooks, stage) {
-      this.rng = rng; this.hooks = hooks || {};
-      this.caps = []; this.gates = []; this.gateT = 0; this.gateN = 3; this.gateW = GATE_W;
-      this.period = GATE_PERIOD; this.golden = false; this.jam = 0; this.cur = { x: CX, y: 320, on: false };
-      this.device = 'magnet'; this.energy = 0; this.drain = 1; this.using = false;
-      this.buildPegs(stage); this.shuffleGates();
+      this.rng = rng; this.hooks = hooks || {}; this.gates = []; this.gateT = 0; this.gateN = 2; this.gateW = GATE_W; this.period = GATE_PERIOD; this.jam = 0;
+      this.cur = { x: CX, y: 300, on: false }; this.device = 'magnet'; this.energy = 0; this.using = false; this.build(stage || 1); this.shuffleGates();
     }
-    // 스테이지마다 핀 일부를 튕김 범퍼로 바꿔 배치에 변화를 준다.
-    buildPegs(stage) {
-      const pegs = [];
-      for (let r = 0; r < ROWS; r++) {
-        const y = ROW0 + r * ROWH;
-        if (r % 2 === 0) for (let i = 1; i < 6; i++) pegs.push({ x: X0 + i * COL, y, r: 4, e: .52, hit: 0 });
-        else {
-          for (let i = 1; i < 5; i++) pegs.push({ x: X0 + (i + .5) * COL, y, r: 4, e: .52, hit: 0 });
-          pegs.push({ x: X0, y, r: 7, e: .5, hit: 0, wall: 1 }, { x: X1, y, r: 7, e: .5, hit: 0, wall: 1 });
-        }
-      }
-      for (const p of this.rng.sample(pegs.filter(p => !p.wall), 4)) { p.r = 11; p.e = 1.05; p.bump = 1; }
-      // 봉 일부를 빼서 길을 내고, 그 자리에 포털과 가속판을 놓는다(스테이지가 오르면 장치가 늘어난다)
-      const gone = this.rng.sample(pegs.filter(p => !p.wall && !p.bump), 9), n = stage || 1; this.pegs = pegs.filter(p => !gone.includes(p));
-      this.portals = n >= 2 ? this.rng.sample(gone, 2).map(p => ({ x: p.x, y: p.y, r: 13 })) : [];
-      if (this.portals.length && Math.hypot(this.portals[0].x - this.portals[1].x, this.portals[0].y - this.portals[1].y) < 90) this.portals[1].x = this.portals[0].x > CX ? 60 : W2 - 60;
-      const rest = gone.filter(p => !this.portals.some(q => Math.hypot(q.x - p.x, q.y - p.y) < 40));
-      this.boosts = n >= 3 ? rest.slice(0, 2).map(p => ({ x: p.x, y: p.y, r: 14 })) : [];
-      this.targets = [54, 180, 306].map(x => ({ x, y: 118, r: 13, on: false, hit: 0 }));
+    build(n) {
+      const L = LAYOUT[(n - 1) % LAYOUT.length], C = (a, o) => a.map(([x, y]) => ({ x, y, hit: 0, ...o }));
+      this.targets = C([[54, 92], [180, 92], [306, 92]], { r: 14, e: .9, kick: 40, target: 1, on: false });
+      this.bumps = C(L.bump, { r: 17, e: .9, kick: 190, bump: 1 }); this.pegs = C(L.peg, { r: 5, e: .85, kick: 0 });
+      this.slings = L.sling ? [{ x1: 22, y1: 372, x2: 62, y2: 424 }, { x1: 338, y1: 372, x2: 298, y2: 424 }].map(s => ({ ...s, r: 5, e: .7, kick: 230, hit: 0, sling: 1 })) : [];
+      this.rotors = L.rotor.map(([x, y, len, w]) => ({ x, y, len, w, a: 0, r: 5, e: .7, kick: 0, hit: 0, rotor: 1 }));
+      this.spins = C(L.spin, { w: 58, v: 0, a: 0 }); this.holes = C(L.hole, { r: 16 }); this.portals = C(L.portal, { r: 15 }); this.boosts = C(L.boost, { r: 17 });
+      this.circles = [...this.targets, ...this.bumps, ...this.pegs];
+    }
+    // o={x,y,vx,vy,r}를 모든 고체 장치와 충돌시킨다. dry=미리보기(장치 상태를 바꾸지 않음)
+    collide(o, cb, dry) {
+      const res = (q, px, py, sx, sy) => {
+        const dx = o.x - px, dy = o.y - py, rr = o.r + q.r, d2 = dx * dx + dy * dy; if (d2 >= rr * rr) return;
+        const d = Math.sqrt(d2) || .01, nx = d2 ? dx / d : 0, ny = d2 ? dy / d : -1, vn = (o.vx - sx) * nx + (o.vy - sy) * ny; o.x = px + nx * rr; o.y = py + ny * rr; if (vn >= 0) return;
+        o.vx -= (1 + q.e) * vn * nx; o.vy -= (1 + q.e) * vn * ny; if (q.kick && vn < -25) { const k = q.kick * (o.soft || 1); o.vx += nx * k; o.vy += ny * k; } if (!dry && vn < -18) { q.hit = 1; if (cb) cb(q, -vn, px, py); }
+      };
+      for (const q of this.circles) res(q, q.x, q.y, 0, 0);
+      const seg = (q, x1, y1, x2, y2) => { const ax = x2 - x1, ay = y2 - y1, t = CD.clamp(((o.x - x1) * ax + (o.y - y1) * ay) / (ax * ax + ay * ay), 0, 1), px = x1 + ax * t, py = y1 + ay * t; if (q.rotor) res(q, px, py, -(py - q.y) * q.w, (px - q.x) * q.w); else res(q, px, py, 0, 0); };
+      for (const q of this.slings) seg(q, q.x1, q.y1, q.x2, q.y2);
+      for (const q of this.rotors) { const c = Math.cos(q.a) * q.len, s = Math.sin(q.a) * q.len; seg(q, q.x - c, q.y - s, q.x + c, q.y + s); }
     }
     shuffleGates() {
-      const spots = [];
-      for (let k = 0; k < ROWS - 1; k++) for (let c = 0; c < 4; c++) spots.push({ k, c });
-      const old = this.gates.map(g => g.key);
-      const picks = this.rng.sample(spots.filter(s => !old.includes(s.k * 10 + s.c)), 12), used = [];
-      this.gates = [];
-      for (const s of picks) {                                  // 같은 높이에는 하나만 두어 겹치지 않게 한다
-        if (this.gates.length >= this.gateN) break;
-        if (used.includes(s.k)) continue;
-        used.push(s.k);
-        const roll = this.rng.next(), type = roll < .5 ? 'up1' : roll < .68 ? 'up2' : 'swap';
-        const w = this.gateW * (type === 'up2' ? .75 : 1);
-        const cx = CD.clamp(X0 + (s.c + .5) * (X1 - X0) / 4, X0 + w / 2, X1 - w / 2);
-        this.gates.push({ id: ++Board.gid, key: s.k * 10 + s.c, x: cx, y: ROW0 + ROWH * s.k + ROWH / 2, w, type, hit: 0 });
-      }
-      this.gateT = this.period;
-      CD.Log.debug('GATE', { event: 'move', period: this.period, gates: this.gates.map(g => `${g.type}@${g.x | 0},${g.y | 0}`).join('|') });
-    }
-    get busy() { return this.caps.length > 0; }
-    drop(item, idx, n) {
-      const span = n > 1 ? (idx - (n - 1) / 2) * 96 : 0;
-      this.caps.push({ item, x: CD.clamp(CX + span + this.rng.range(-24, 24), X0 + R, X1 - R), y: Y0 + 10 - idx * 4,
-        vx: this.rng.range(-30, 30), vy: 20, a: 0, still: 0, age: 0, passed: [] });
+      const old = this.gates.map(g => g.key), pick = this.rng.sample(SPOTS.map((s, i) => i).filter(i => !old.includes(i)), this.gateN);
+      this.gates = pick.map((i, k) => { const roll = this.rng.next(), type = roll < .5 ? 'up1' : roll < .68 ? 'up2' : 'swap', w = this.gateW * (type === 'up2' ? .8 : 1); return { id: ++Board.gid, key: i, x: CD.clamp(SPOTS[i][0], w / 2 + 6, 354 - w / 2), y: SPOTS[i][1], w, type, hit: 0 }; });
+      this.gateT = this.period; CD.Log.debug('GATE', { event: 'move', period: this.period, gates: this.gates.map(g => `${g.type}@${g.x | 0},${g.y | 0}`).join('|') });
     }
     addEnergy(type, sec) { this.device = type; this.energy = Math.min(DEVICE_MAX, this.energy + sec); }
-
-    step(dt) {
-      this.gateT -= dt; if (this.gateT <= 0) this.shuffleGates();
-      if (this.jam > 0) this.jam -= dt;
-      this.using = this.cur.on && this.energy > 0 && this.busy;
-      if (this.using) this.energy = Math.max(0, this.energy - dt * this.drain);
-      this.cur.x = CD.clamp(this.cur.x, X0, X1); this.cur.y = CD.clamp(this.cur.y, Y0 + 14, Y1 - 6);
-      const h = dt / 2;
-      for (let s = 0; s < 2; s++) for (const c of this.caps) this.move(c, h);
-      for (let i = this.caps.length - 1; i >= 0; i--) {
-        const c = this.caps[i];
-        if (c.y > Y1 + 4) { this.caps.splice(i, 1); this.hooks.exit && this.hooks.exit(c); }
-      }
-    }
-    move(c, h) {
-      const py = c.y; c.age += h;
-      let ax = 0, ay = GRAV;
-      if (this.using) {
-        const dx = this.cur.x - c.x, dy = this.cur.y - c.y;
-        if (this.device === 'magnet') {
-          const d = Math.hypot(dx, dy) || 1, f = d < 140 ? 620 * Math.min(1, d / 18) : 0;
-          ax += dx / d * f; ay += dy / d * f * .8; c.vx *= 1 - 2.2 * h;
-        } else if (this.device === 'tilt') ax += CD.clamp((this.cur.x - CX) / 100, -1, 1) * 380;
-      }
-      c.vx += ax * h; c.vy += ay * h; c.vx *= 1 - .5 * h;
-      c.vx = CD.clamp(c.vx, -VMAX, VMAX); c.vy = CD.clamp(c.vy, -VMAX * 1.25, VMAX);
-      c.x += c.vx * h; c.y += c.vy * h; c.a += c.vx * h * .07;
-      if (c.x < X0 + R) { c.x = X0 + R; c.vx = Math.abs(c.vx) * .6; }
-      if (c.x > X1 - R) { c.x = X1 - R; c.vx = -Math.abs(c.vx) * .6; }
-      if (c.y < Y0) { c.y = Y0; c.vy = Math.abs(c.vy) * .4; }
-      if (c.age < 22) {                                         // 22초를 넘기면 핀을 통과시켜 끼임을 막는다
-        for (const p of this.pegs) {
-          const dx = c.x - p.x, dy = c.y - p.y, rr = R + p.r, d2 = dx * dx + dy * dy;
-          if (d2 >= rr * rr) continue;
-          const d = Math.sqrt(d2) || .01, nx = d2 ? dx / d : 0, ny = d2 ? dy / d : -1, vn = c.vx * nx + c.vy * ny;
-          c.x = p.x + nx * rr; c.y = p.y + ny * rr;
-          if (vn < 0) {
-            const k = -(1 + p.e) * vn; c.vx += nx * k + this.rng.range(-9, 9); c.vy += ny * k;
-            if (p.bump) { c.vx += nx * 45; c.vy += ny * 45; }
-            if (vn < -22) { p.hit = 1; this.hooks.peg && this.hooks.peg(p, c); }
-          }
-        }
-        if (this.using && this.device === 'paddle' && c.vy > 0 && Math.abs(c.x - this.cur.x) < PADDLE_W / 2 + 3
-          && py + R <= this.cur.y + 8 && c.y + R >= this.cur.y - 1) {
-          c.y = this.cur.y - R - 1; c.vy = -185; c.vx += (c.x - this.cur.x) * 3; this.hooks.peg && this.hooks.peg(this.cur, c);
-        }
-        for (const o of this.caps) {
-          if (o === c) continue;
-          const dx = c.x - o.x, dy = c.y - o.y, d2 = dx * dx + dy * dy;
-          if (d2 < 4 * R * R && d2 > 0) {
-            const d = Math.sqrt(d2), nx = dx / d, ny = dy / d, ov = (2 * R - d) / 2, rv = (c.vx - o.vx) * nx + (c.vy - o.vy) * ny;
-            c.x += nx * ov; c.y += ny * ov; o.x -= nx * ov; o.y -= ny * ov;
-            if (rv < 0) { c.vx -= nx * rv * .8; c.vy -= ny * rv * .8; o.vx += nx * rv * .8; o.vy += ny * rv * .8; }
-          }
-        }
-      }
-      c.still = Math.hypot(c.vx, c.vy) < 9 && !this.using ? c.still + h : 0;
-      if (c.still > .35) { c.vx += this.rng.range(-90, 90); c.vy -= 40; c.still = 0; }
-      if (this.jam <= 0) for (const g of this.gates) {
-        if ((py - g.y) * (c.y - g.y) <= 0 && py !== c.y && Math.abs(c.x - g.x) <= g.w / 2 && !c.passed.includes(g.id)) {
-          c.passed.push(g.id); g.hit = 1; this.hooks.gate && this.hooks.gate(c, g);
-        }
-      }
+    step(dt, busy) {
+      this.gateT -= dt; if (this.gateT <= 0) this.shuffleGates(); if (this.jam > 0) this.jam -= dt;
+      for (const q of this.rotors) q.a += q.w * dt; for (const q of this.spins) { q.a += q.v * dt; q.v *= 1 - 1.6 * dt; }
+      this.using = this.cur.on && this.energy > 0 && busy; if (this.using) this.energy = Math.max(0, this.energy - dt); this.cur.x = CD.clamp(this.cur.x, X0, X1); this.cur.y = CD.clamp(this.cur.y, 60, DZ - 10);
     }
   }
-  Board.gid = 0;
-  Object.assign(Board, { X0, X1, Y0, Y1, R, CX, PADDLE_W, GATE_W, DEVICE_MAX });
-  CD.Board = Board;
+  Board.gid = 0; Object.assign(Board, { X0, X1, CX, DZ, GATE_W, DEVICE_MAX, LAYOUT }); CD.Board = Board;
 })(globalThis.CD = globalThis.CD || {});
