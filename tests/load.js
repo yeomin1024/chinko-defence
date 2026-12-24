@@ -1,4 +1,4 @@
-// VERSION: v7.0.0 — 2026-12-24 — 칸 배치와 발사대, 레벨과 경험치, 봉 강화, 전원 원거리, 비행 중 무적
+// VERSION: v8.0.0 — 2026-12-24 — 제자리 발사, 전 구역 사거리, 장치 설치와 이동, 벽 효과와 튕김판, 유닛별 전리품
 for (const f of ['core', 'data', 'pachinko', 'sim', 'bot']) require('../js/' + f + '.js');
 const CD = globalThis.CD;
 CD.Log.level = process.env.LOG || 'WARN';

@@ -1,4 +1,4 @@
-// VERSION: v7.0.0 — 2026-12-24 — 칸 배치와 발사대, 레벨과 경험치, 봉 강화, 전원 원거리, 비행 중 무적
+// VERSION: v8.0.0 — 2026-12-24 — 제자리 발사, 전 구역 사거리, 장치 설치와 이동, 벽 효과와 튕김판, 유닛별 전리품
 // Sim 상태를 캔버스에 그린다. 파티클과 화면 흔들림은 순수 연출이며 게임 결과에 영향을 주지 않는다.
 (function (CD) {
   'use strict';
@@ -31,11 +31,11 @@
         case 'xp': if (this.parts.filter(p => p.k === 'text').length < 9) this.text(clamp(x + 16, 30, W - 30), y - 10, '+' + d.n, '#c9a2ff', 12 + Math.min(5, d.n / 4), .7); break;
         case 'level': this.add({ k: 'ring', x, y, r: 40, t: .4, col: '#c9a2ff' }); this.burst(x, y, 12, ['#c9a2ff', '#fff'], 150); this.text(clamp(x, 50, W - 50), y - 28, '레벨 ' + d.h.lv + '!', '#e2ccff', 17, 1.1); break;
         case 'part': { const P = CD.PARTS[d.type]; this.parted = 1; this.add({ k: 'ring', x, y, r: 60, t: .5, col: '#ffd23f' }); this.burst(x, y, 20, [P.col, '#fff', '#ffd23f'], 180); this.text(clamp(x, 60, W - 60), y - 30, `${P.name} ${d.lv}단계`, '#ffd23f', 17, 1.2); break; }
-        case 'load': this.loadedOnce = 1; this.add({ k: 'ring', x, y, r: 40, t: .3, col: '#ffd23f' }); break;
+        case 'load': this.add({ k: 'ring', x, y, r: 40, t: .3, col: '#ffd23f' }); break;
         case 'pin': this.pinned = 1; this.add({ k: 'ring', x, y, r: 34, t: .3, col: '#fff' }); this.text(x, y - 26, '고정!', '#fff', 15, .7); break;
         case 'down': this.burst(x, y, 16, ['#fff', '#8a8f9a', '#5c6672'], 150); this.text(clamp(x, 50, W - 50), y - 16, CD.HEROES[d.h.id].name + ' 쓰러짐', '#ff8a7a', 15, 1.3); this.jolt(3); break;
-        case 'bite': if (d.boss) { this.jolt(3); this.burst(x, y, 10, ['#ff4a3c', '#fff'], 150); } else if (Math.random() < .5) this.burst(x, y, 2, ['#ff8a7a'], 80, { t: .2 }); break;
-        case 'sling': this.burst(x, y, 7, ['#ff7ac8', '#fff'], 150, { t: .25 }); break;
+        case 'bite': if (d.x0 !== undefined && this.parts.length < 300) this.add({ k: 'bolt', x: d.x0, y: d.y0, x2: x, y2: y, t: .12, col: '#ff6a5a' }); if (Math.random() < .5) this.burst(x, y, 2, ['#ff8a7a'], 80, { t: .2 }); break;
+        case 'sling': this.burst(x, y, 10, ['#7df9ff', '#fff'], 150, { t: .25 }); break;
         case 'rotor': this.burst(x, y, 5, ['#7df9ff', '#fff'], 130, { t: .22 }); break;
         case 'spin': this.text(x, y - 14, '기세 +' + d.n, '#8ff5b8', 13, .6); break;
         case 'hole': this.add({ k: 'ring', x, y, r: 34, t: .5, col: '#ffd23f' }); break;
@@ -76,7 +76,7 @@
         case 'stomp': this.jolt(4); this.burst(x, y - 2, 12, ['#c9a07a', '#7a4a3c'], 120); break;
         case 'peg': this.burst(x, y, d.bump ? 4 : 1, ['#fff6c0', '#ffd23f'], d.bump ? 90 : 40, { t: .22, r: 1, g: 90 }); break;
         case 'gate': this.add({ k: 'ring', x, y, r: 26, t: .35, col: CD.GRADES[d.grade].col }); this.burst(x, y, 10, [CD.GRADES[d.grade].col, '#fff'], 100, { g: 60 }); this.text(x, y - 8, d.type === 'swap' ? '변신!' : d.up ? CD.GRADES[d.grade].name + '!' : '최고 등급', CD.GRADES[d.grade].col, 12, .9); break;
-        case 'pick': { const D = CD.ITEM[d.item.id], col = CD.CATS[D.cat].lit; this.add({ k: 'ring', x, y, r: 70, t: .4, col }); this.burst(x, y, 22, [col, '#fff', '#ffd23f'], 170); this.text(clamp(x, 70, W - 70), y - 34, D.name + ' 획득!', col, 17, 1.2); break; }
+        case 'pick': { const D = CD.ITEM[d.item.id], col = CD.CATS[D.cat].lit; this.add({ k: 'ring', x, y, r: 70, t: .4, col }); this.burst(x, y, 22, [col, '#fff', '#ffd23f'], 170); this.text(clamp(x, 70, W - 70), y - 34, D.name + (d.h ? ` → ${CD.HEROES[d.h.id].name}` : ' 획득!'), col, 16, 1.4); break; }
         case 'fizzle': this.burst(x, y, 14, ['#8a7a78', '#5c4a50', '#d8cdb8'], 130, { t: .45, r: 3 }); break;
         case 'loot': this.burst(x, y, 10, ['#ffd23f', '#fff'], 120); break;
         case 'hopper': this.bulbs = .4; break;
@@ -104,7 +104,7 @@
       c.fillStyle = '#14101cb0'; c.fillRect(0, 0, W, H);   // 배경을 어둡게 눌러 유닛, 적, 장치가 떠 보이게 한다
       this.arena(sim); this.board(sim, ui); this.marks(sim); this.rings(sim, ui); for (const e of sim.enemies.slice().sort((a, b) => a.y - b.y)) if (!e.dead) this.enemy(e, sim);
       this.shots(sim); this.heroes(sim, ui); this.pinball(sim); this.beams(sim); this.ebullets(sim); this.particles(dt, false);
-      this.items(sim); if (ui.place) this.placing(sim, ui.place); this.guide(sim, ui); this.particles(0, true); this.hud(sim, ui, dt);
+      this.items(sim); if (ui.place) this.placing(sim, ui.place); if (ui.mv) { const m = ui.mv, q = m.q || { type: 'peg', r: 5, lv: 1, a: 0 }, x = m.at ? m.at.x : m.x, y = m.at ? m.at.y : m.y; this.part(q, x, y, 0); this.label(m.at ? (m.q ? '여기로 이동' : '여기에 설치') : '여기서 떼면 취소', clamp(x, 60, W - 60), y - 26, 14, m.at ? '#fff' : '#ff8a7a', 'center'); } this.guide(sim, ui); this.particles(0, true); this.hud(sim, ui, dt);
       c.setTransform(k, 0, 0, k, 0, 0); if (Math.abs(this.fl) > .02) { if (!this.calm) { c.globalAlpha = Math.min(.8, Math.abs(this.fl)); c.fillStyle = this.fl > 0 ? '#fff6df' : '#d8342c'; c.fillRect(0, 0, W, H); c.globalAlpha = 1; } this.fl *= Math.pow(.002, dt); }
     }
     ambient(theme) { if (this.calm || Math.random() > .12) return; this.add({ x: rnd(0, W), y: rnd(0, H), vx: rnd(-14, 14), vy: theme === 'ice' ? 40 : 18, t: 2.4, r: 1, col: S.TH[theme].amb }); }
@@ -132,17 +132,18 @@
       const c = this.c, L = Sim.LINE, D = Sim.DZ, dg = sim.enemies.length && sim.enemies[sim.enemies.length - 1].y > D && Math.sin(this.t * 10) > 0;
       c.fillStyle = '#12405a'; c.fillRect(0, D, W, L - D); 
       for (const q of Sim.CELLS) { c.fillStyle = '#1a5674'; c.fillRect(q.x - 21, q.y - 20, 42, 44); c.strokeStyle = '#5fb8d8'; c.globalAlpha = .55; c.lineWidth = 1.5; c.strokeRect(q.x - 21, q.y - 20, 42, 44); c.globalAlpha = 1; }
-      { const P = Sim.PADL, on = sim.loaded, q = Math.sin(this.t * 5) * 1.5; c.fillStyle = '#0c2c3e'; c.fillRect(P.x - 35, D + 4, 70, L - D - 10); for (const [r, col] of [[P.r + 4, S.INK], [P.r + 2, on ? '#ffd23f' : '#c98a10'], [P.r - 3, '#3a2408']]) { c.fillStyle = col; c.beginPath(); c.arc(P.x, P.y, r + (on ? 0 : q * .4), 0, TAU); c.fill(); }
-        c.fillStyle = '#ffd23f'; for (let i = 0; i < 2; i++) { const y = D + 20 - i * 9 + q; c.globalAlpha = .9 - i * .35; c.beginPath(); c.moveTo(P.x - 11, y + 5); c.lineTo(P.x, y - 4); c.lineTo(P.x + 11, y + 5); c.lineTo(P.x, y + 1); c.fill(); } c.globalAlpha = 1; this.label('발사대', P.x, P.y + 48, 15, '#ffd23f', 'center'); if (!on) this.label('끌어오기', P.x, P.y, 12, '#ffcf7a', 'center'); }
       c.fillStyle = S.INK; c.fillRect(0, D - 2, W, 5); c.fillStyle = '#7dd8ff'; for (let x = (this.t * 14) % 20 - 20; x < W; x += 20) c.fillRect(x, D - 1, 12, 3); this.label('디펜스 구역', 8, D - 11, 12, '#9fe0ff');
-      for (const x of [0, W - 5]) { c.fillStyle = S.INK; c.fillRect(x ? x - 1 : 0, 26, 6, D - 28); c.fillStyle = '#d87a10'; c.fillRect(x, 26, 5, D - 28); c.fillStyle = '#ffcf7a'; for (let y = 30; y < D - 14; y += 26) c.fillRect(x, y, 5, 12); }   // 부딪히면 추가 피해가 나는 벽
+      // 바깥벽: 부딪히면 단 효과가 발동한다. 효과 색과 이름표로 구분한다
+      { const E = sim.board.edge, col = q => q.hit > 0 ? '#fff' : CD.PARTS[q.type].col, tag = (q, x, y) => { q.hit = Math.max(0, (q.hit || 0) - .06); if (q.type === 'wall') { if (q !== E.T) { for (const [r, cl] of [[8, S.INK], [6.5, '#1fa85a']]) { c.fillStyle = cl; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); } c.fillStyle = '#fff'; c.fillRect(x - 4, y - 1, 8, 2); c.fillRect(x - 1, y - 4, 2, 8); } else this.label('+ 위쪽 벽', x, y - 18, 11, '#ffcf7a', 'center'); return; } c.save(); c.translate(x, y); c.scale(.8, .8); this.part({ ...q, r: q.type === 'bump' ? 11 : 13 }, 0, 0, 0); c.restore(); this.label(q.lv, x + 9, y + 9, 11, '#ffd23f', 'center'); };
+        for (const [q, x] of [[E.L, 0], [E.R, W - 6]]) { c.fillStyle = S.INK; c.fillRect(x ? x - 1 : 0, 26, 7, D - 28); c.fillStyle = col(q); c.fillRect(x, 26, 6, D - 28); c.fillStyle = '#ffffff66'; for (let y = 30; y < D - 14; y += 26) c.fillRect(x, y, 6, 10); }
+        c.fillStyle = S.INK; c.fillRect(0, 25, W, 7); c.fillStyle = col(E.T); c.fillRect(0, 26, W, 5); c.fillStyle = '#ffffff66'; for (let x = 6; x < W; x += 26) c.fillRect(x, 26, 10, 5); tag(E.L, 12, E.L.y); tag(E.R, W - 12, E.R.y); tag(E.T, W / 2, E.T.type === 'wall' ? E.T.y : 42);
+        const N = sim.board.net, k = N.hit = Math.max(0, (N.hit || 0) - .06); c.strokeStyle = S.INK; c.lineWidth = 6; c.beginPath(); c.moveTo(6, D - 4); c.quadraticCurveTo(W / 2, D - 4 + k * 12, W - 6, D - 4); c.stroke(); c.strokeStyle = k ? '#fff' : '#2fd0f0'; c.lineWidth = 3; c.stroke(); this.label(`튕김판 ${N.lv}`, W / 2, D - 13, 12, '#9ff0ff', 'center'); }
       c.fillStyle = S.INK; c.fillRect(0, L - 4, W, 12); for (let x = 0; x < W; x += 24) { c.fillStyle = dg ? '#ff4a3c' : '#ffc23f'; c.beginPath(); c.moveTo(x, L + 6); c.lineTo(x + 8, L - 2); c.lineTo(x + 20, L - 2); c.lineTo(x + 12, L + 6); c.fill(); }
       if (sim.p.armor) { c.strokeStyle = '#7dd8ff'; c.lineWidth = 3; c.globalAlpha = .75; c.beginPath(); c.moveTo(0, L - 8); c.lineTo(W, L - 8); c.stroke(); c.globalAlpha = 1; }
     }
     // 선택하거나 조준 중인 영웅의 사거리, 합체 상대, 예상 경로
     rings(sim, ui) {
-      const c = this.c, h = ui.aim ? ui.aim.h : ui.sel; if (!h || !sim.heroes.includes(h)) return; const D = CD.HEROES[h.id];
-      if (!ui.aim) { c.globalAlpha = .16; c.fillStyle = CD.TRAITS[D.el].lit; c.beginPath(); c.arc(h.x, h.y, D.range * sim.p.s.range, 0, TAU); c.fill(); c.globalAlpha = .8; c.strokeStyle = '#fff3d6'; c.lineWidth = 1.4; c.stroke(); c.globalAlpha = 1; }
+      const c = this.c, h = ui.aim ? ui.aim.h : ui.sel; if (!h || !sim.heroes.includes(h)) return;
       for (const o of sim.heroes) if (o !== h && !o.ghost && o.id === h.id && o.star === h.star && h.star < CD.STAR_MAX && !o.fly) { const q = 3 * Math.sin(this.t * 9); c.strokeStyle = '#ffd23f'; c.lineWidth = 3; c.beginPath(); c.arc(o.x, o.y, o.r + 8 + q, 0, TAU); c.stroke(); this.label('합체', o.x, o.y - 32, 14, '#ffd23f', 'center'); }
       const a = ui.aim; if (!a || a.p <= 0) return; const pts = sim.preview(h, a.ang, a.p); pts.forEach(([x, y], i) => { const r = 4 - i * .1; if (r < 1) return; c.globalAlpha = 1 - i / pts.length * .7; c.fillStyle = S.INK; c.beginPath(); c.arc(x, y, r + 1.4, 0, TAU); c.fill(); c.fillStyle = i % 2 ? '#fff' : '#ffd23f'; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); }); c.globalAlpha = 1;
     }
@@ -154,7 +155,7 @@
     // 유닛 아래: 체력 막대(보호막은 하늘색)와 경험치 막대, 오른쪽 아래: 레벨. 위: 별, 고정 표시
     badge(h, sim) {
       const c = this.c, w = 30, x = h.x - w / 2, y = h.y + h.r + 7, m = sim.maxHpOf(h), q = clamp(h.hp / m, 0, 1); c.fillStyle = S.INK; c.fillRect(x - 1.5, y - 1.5, w + 3, 10); c.fillStyle = '#3a1a20'; c.fillRect(x, y, w, 4); c.fillStyle = q > .5 ? '#5cf08a' : q > .25 ? '#ffc23f' : '#ff4a3c'; c.fillRect(x, y, w * q, 4); if (h.sh > 0) { c.fillStyle = '#7dd8ff'; c.fillRect(x, y - 3, w * clamp(h.sh / m, 0, 1), 3); }
-      c.fillStyle = '#2a1a40'; c.fillRect(x, y + 5, w, 2.5); c.fillStyle = '#b07cff'; c.fillRect(x, y + 5, w * (h.lv >= CD.LV_MAX ? 1 : clamp(h.xp / CD.xpNeed(h.lv), 0, 1)), 2.5);   // 보라색=경험치
+      c.fillStyle = '#2a1a40'; c.fillRect(x, y + 5, w, 2.5); c.fillStyle = '#b07cff'; c.fillRect(x, y + 5, w * clamp(h.xp / CD.xpNeed(h.lv), 0, 1), 2.5);   // 보라색=경험치
       if (h.star > 1) this.stars(h.x + 1, h.y - h.r - 3, h.star); this.label(h.lv, h.x + h.r + 1, h.y + h.r - 1, 13, '#e2ccff', 'center');
       if (h.pin) { const Y = h.y - h.r - 9; c.fillStyle = S.INK; c.beginPath(); c.arc(h.x, Y, 6.5, 0, TAU); c.fill(); c.fillStyle = '#ff5a4a'; c.beginPath(); c.arc(h.x, Y, 5, 0, TAU); c.fill(); c.fillStyle = '#fff'; c.fillRect(h.x - 3, Y - 3, 2.4, 2.4); c.fillStyle = '#dfe7ee'; c.fillRect(h.x - 1, Y + 5, 2, 5); }
       let bx = h.x - h.r - 5; for (const [t, col, s] of [[h.bA, CD.PARTS.atk.col, 'atk'], [h.bR, CD.PARTS.rate.col, 'rate']]) if (t > 0 && (t > 2 || Math.sin(this.t * 16) > 0)) { c.fillStyle = S.INK; c.beginPath(); c.arc(bx, h.y - h.r + 2, 6.4, 0, TAU); c.fill(); c.fillStyle = col; c.beginPath(); c.arc(bx, h.y - h.r + 2, 5.2, 0, TAU); c.fill(); this.sym(s, bx, h.y - h.r + 2, .5); bx -= 12; }
@@ -167,21 +168,23 @@
       else if (t === 'giant') { P([[0, -9], [6, -3], [-6, -3]]); P([[0, 9], [6, 3], [-6, 3]]); c.fillRect(x - 2 * k, y - 4 * k, 4 * k, 8 * k); } else if (t === 'coin') { c.beginPath(); c.arc(x, y, 8 * k, 0, TAU); c.fill(); c.fillStyle = CD.PARTS.coin.col; c.fillRect(x - 1.6 * k, y - 5 * k, 3.2 * k, 10 * k); } else { c.beginPath(); c.arc(x - k, y + 2 * k, 6.5 * k, 0, TAU); c.fill(); c.fillRect(x + 2 * k, y - 8 * k, 3 * k, 6 * k); c.fillRect(x + 3 * k, y - 9 * k, 5 * k, 2.6 * k); }
     }
     pad(q, x, y) {
-      const c = this.c, P = CD.PARTS[q.type], r = 17 + (q.hit || 0) * 5; c.globalAlpha = q.cd > 0 ? .35 : 1; const B = (d, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(x - r - d + 6, y - r - d); c.arcTo(x + r + d, y - r - d, x + r + d, y + r + d, 7); c.arcTo(x + r + d, y + r + d, x - r - d, y + r + d, 7); c.arcTo(x - r - d, y + r + d, x - r - d, y - r - d, 7); c.arcTo(x - r - d, y - r - d, x + r + d, y - r - d, 7); c.fill(); };
-      B(2, S.INK); B(0, '#fff'); B(-2.5, P.col); this.sym(q.type, x, y - 1, .95); c.globalAlpha = 1;
+      const c = this.c, P = CD.PARTS[q.type], r = 12 + (q.hit || 0) * 4; c.globalAlpha = q.cd > 0 ? .35 : 1; const B = (d, col) => { c.fillStyle = col; c.beginPath(); c.moveTo(x - r - d + 6, y - r - d); c.arcTo(x + r + d, y - r - d, x + r + d, y + r + d, 7); c.arcTo(x + r + d, y + r + d, x - r - d, y + r + d, 7); c.arcTo(x - r - d, y + r + d, x - r - d, y - r - d, 7); c.arcTo(x - r - d, y - r - d, x + r + d, y - r - d, 7); c.fill(); };
+      B(2, S.INK); B(0, '#fff'); B(-2.5, P.col); this.sym(q.type, x, y - .7, .68); c.globalAlpha = 1;
     }
     // 핀볼 장치 하나. 도움말과 강화 화면에서도 같은 그림을 쓴다. lit=777에 켜진 칸 수
     part(q, x, y, lit) {
       const c = this.c, h = q.hit || 0, t = this.t || 0, disc = (x, y, r, col) => { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); }, line = (x1, y1, x2, y2, w, col) => { c.lineCap = 'round'; c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.moveTo(x1, y1); c.lineTo(x2, y2); c.stroke(); };
       switch (q.type) {
-        case 'peg': disc(x + 2, y + 3, q.r + 1, '#1d101666'); disc(x, y, q.r + 1.6 + h * 2, S.INK); disc(x, y, q.r + h * 2, h ? '#fff' : ['#c3cdd6', '#7dd8ff', '#ffd23f'][q.lv - 1]); disc(x - 2, y - 2, 1.6, '#fff'); break;
+        case 'peg': disc(x + 2, y + 3, q.r + 1, '#1d101666'); disc(x, y, q.r + 1.6 + h * 2, S.INK); disc(x, y, q.r + h * 2, h ? '#fff' : ['#c3cdd6', '#7dd8ff', '#ffd23f', '#ff9ad4'][Math.min(3, q.lv - 1)]); disc(x - 2, y - 2, 1.6, '#fff'); break;
         case 'bump': { const r = q.r + h * 4; disc(x, y, r + 2, S.INK); disc(x, y, r, '#c4242c'); disc(x, y, r * .74, h ? '#fff' : '#ffc23f'); disc(x, y, r * .42, h ? '#ffd23f' : '#fff3d6'); disc(x - r * .3, y - r * .45, 2.2, '#fff'); break; }
-        case 'target': { const r = q.r + 2 + h * 3; disc(x, y, r + 2, S.INK); disc(x, y, r, lit < 0 ? '#6b5a5e' : '#c4242c'); disc(x, y, r - 4, lit < 0 ? '#a89a94' : '#fff3d6'); this.label('7', x, y + 1, 17, '#c4242c', 'center', '#fff3d6'); for (let i = 0; i < 3; i++) disc(x - 9 + i * 9, y - r - 5, 3, i < lit ? '#ffd23f' : '#5c4a50'); break; }
-        case 'rotor': { const u = Math.cos(q.a) * q.len, v = Math.sin(q.a) * q.len; c.globalAlpha = .18; c.strokeStyle = '#7df9ff'; c.lineWidth = 2; c.beginPath(); c.arc(x, y, q.len + 5, 0, TAU); c.stroke(); c.globalAlpha = 1; line(x - u, y - v, x + u, y + v, 12, S.INK); line(x - u, y - v, x + u, y + v, 9, h ? '#fff' : '#2fb8c8'); disc(x, y, 7, S.INK); disc(x, y, 5, '#ffd23f'); break; }
-        case 'spin': { const w = q.w / 2, k = Math.cos(q.a), hh = Math.max(1.5, Math.abs(k) * 11); line(x - w, y, x + w, y, 3, S.INK); for (const o of [-w, w]) { disc(x + o, y, 5, S.INK); disc(x + o, y, 3.4, '#8ff5b8'); } c.fillStyle = S.INK; c.fillRect(x - w + 7, y - hh - 1.5, q.w - 14, hh * 2 + 3); c.fillStyle = k > 0 ? '#1f9a6a' : '#8ff5b8'; c.fillRect(x - w + 8.5, y - hh, q.w - 17, hh * 2); break; }
-        case 'hole': disc(x, y, 18, S.INK); disc(x, y, 16, '#ffc23f'); disc(x, y, 12, '#2a1016'); for (let i = 0; i < 3; i++) { const z = t * 3 + i * TAU / 3; disc(x + Math.cos(z) * 7, y + Math.sin(z) * 7, 2, '#ffd23f'); } break;
-        case 'portal': c.save(); c.translate(x, y); c.rotate(t * 3); for (const [r, col] of [[17, S.INK], [15, '#6a2ab0'], [10, '#c78cff'], [4, '#fff']]) { c.fillStyle = col; c.beginPath(); c.ellipse(0, 0, r, r * .78, 0, 0, TAU); c.fill(); } c.restore(); break;
-        case 'boost': disc(x, y, 18, S.INK); disc(x, y, 16, '#134a5c'); c.fillStyle = '#7df9ff'; for (let i = 0; i < 2; i++) { const Y = y + 6 - i * 9 - (t * 10) % 4; c.beginPath(); c.moveTo(x - 9, Y + 4); c.lineTo(x, Y - 5); c.lineTo(x + 9, Y + 4); c.lineTo(x, Y); c.fill(); } break;
+        case 'wall': for (const [r, col] of [[14, S.INK], [12, q.lv > 1 ? '#ffb02e' : '#d87a10']]) { c.fillStyle = col; c.fillRect(x - 6 - (r - 12), y - r, 12 + (r - 12) * 2, r * 2); } c.fillStyle = '#ffcf7a'; c.fillRect(x - 6, y - 9, 12, 5); c.fillRect(x - 6, y + 3, 12, 5); break;
+        case 'net': line(x - 14, y, x + 14, y, 8, S.INK); line(x - 14, y, x + 14, y, 5, '#2fd0f0'); disc(x, y - 9, 5, S.INK); disc(x, y - 9, 3.6, '#fff'); break;
+        case 'target': { const r = q.r + 1 + h * 3; disc(x, y, r + 1.6, S.INK); disc(x, y, r, lit < 0 ? '#6b5a5e' : '#c4242c'); disc(x, y, r - 3, lit < 0 ? '#a89a94' : '#fff3d6'); this.label('7', x, y + 1, 12, '#c4242c', 'center', '#fff3d6'); for (let i = 0; i < 3; i++) disc(x - 7 + i * 7, y - r - 4, 2.4, i < lit ? '#ffd23f' : '#5c4a50'); break; }
+        case 'rotor': { const u = Math.cos(q.a) * q.len, v = Math.sin(q.a) * q.len; line(x - u, y - v, x + u, y + v, 9, S.INK); line(x - u, y - v, x + u, y + v, 6, h ? '#fff' : '#2fb8c8'); disc(x, y, 5, S.INK); disc(x, y, 3.6, '#ffd23f'); break; }
+        case 'spin': { const w = q.w / 2, k = Math.cos(q.a), hh = Math.max(1.5, Math.abs(k) * 8); line(x - w, y, x + w, y, 2.4, S.INK); for (const o of [-w, w]) { disc(x + o, y, 4, S.INK); disc(x + o, y, 2.6, '#8ff5b8'); } c.fillStyle = S.INK; c.fillRect(x - w + 5, y - hh - 1.5, q.w - 10, hh * 2 + 3); c.fillStyle = k > 0 ? '#1f9a6a' : '#8ff5b8'; c.fillRect(x - w + 6.5, y - hh, q.w - 13, hh * 2); break; }
+        case 'hole': disc(x, y, 13, S.INK); disc(x, y, 11.5, '#ffc23f'); disc(x, y, 8.5, '#2a1016'); for (let i = 0; i < 3; i++) { const z = t * 3 + i * TAU / 3; disc(x + Math.cos(z) * 5, y + Math.sin(z) * 5, 1.6, '#ffd23f'); } break;
+        case 'portal': c.save(); c.translate(x, y); c.rotate(t * 3); for (const [r, col] of [[13, S.INK], [11.5, '#6a2ab0'], [7.5, '#c78cff'], [3, '#fff']]) { c.fillStyle = col; c.beginPath(); c.ellipse(0, 0, r, r * .78, 0, 0, TAU); c.fill(); } c.restore(); break;
+        case 'boost': disc(x, y, 13, S.INK); disc(x, y, 11.5, '#134a5c'); c.fillStyle = '#7df9ff'; for (let i = 0; i < 2; i++) { const Y = y + 5 - i * 6.5 - (t * 7) % 3; c.beginPath(); c.moveTo(x - 6.5, Y + 3); c.lineTo(x, Y - 3.5); c.lineTo(x + 6.5, Y + 3); c.lineTo(x, Y); c.fill(); } break;
         default: this.pad(q, x, y);
       }
     }
@@ -199,21 +202,20 @@
     }
     // 끌고 있는 영웅(새로 소환하거나 자리를 옮기는 중): 놓일 칸, 사거리, 합체 상대, 발사대
     placing(sim, u) {
-      const c = this.c, own = u.h, D = CD.HEROES[u.id], star = own ? own.star : 1, r = 12 + star, ok = u.y < Sim.LINE + 26 && u.y > Sim.DZ - 60, pad = own && sim.onPad(u.x, u.y), i = sim.cellAt(u.x, u.y), q = pad ? Sim.PADL : Sim.CELLS[i], o = pad ? null : sim.owner(i, own), same = o && o.id === u.id && o.star === star && !o.fly && star < CD.STAR_MAX;
-      if (own) { c.strokeStyle = '#ffd23f'; c.lineWidth = 4; c.beginPath(); c.arc(Sim.PADL.x, Sim.PADL.y, Sim.PADL.r + 7 + 2 * Math.sin(this.t * 9), 0, TAU); c.stroke(); }
+      const c = this.c, own = u.h, D = CD.HEROES[u.id], star = own ? own.star : 1, r = 12 + star, ok = u.y < Sim.LINE + 26 && u.y > Sim.DZ - 60, i = sim.cellAt(u.x, u.y), q = Sim.CELLS[i], o = sim.owner(i, own), same = o && o.id === u.id && o.star === star && !o.fly && star < CD.STAR_MAX;
       for (const m of sim.heroes) if (m !== own && !m.ghost && !m.fly && m.dock && m.id === u.id && m.star === star && star < CD.STAR_MAX) { c.strokeStyle = '#ffd23f'; c.lineWidth = 3; c.beginPath(); c.arc(m.x, m.y, m.r + 8 + 2 * Math.sin(this.t * 9), 0, TAU); c.stroke(); this.label('합체', m.x, m.y - 28, 14, '#ffd23f', 'center'); }
-      if (ok) { c.globalAlpha = .14; c.fillStyle = CD.TRAITS[D.el].lit; c.beginPath(); c.arc(q.x, q.y, D.range * sim.p.s.range, 0, TAU); c.fill(); c.globalAlpha = 1; if (!pad) { c.strokeStyle = same ? '#ffd23f' : '#fff'; c.lineWidth = 3; c.strokeRect(q.x - 22, q.y - 21, 44, 46); } }
-      c.globalAlpha = ok ? 1 : .4; this.marbleAt({ id: u.id, r, star }, clamp(u.x, r, W - r), clamp(u.y, 40, H - 20), 1.15); c.globalAlpha = 1; this.label(!ok ? '여기서 떼면 취소' : pad ? '발사 준비!' : same ? '합체!' : o ? (own ? '자리 바꾸기' : '빈칸에 배치') : '여기에 배치', clamp(u.x, 60, W - 60), clamp(u.y, 60, H) - 30, 15, ok ? '#fff' : '#ff8a7a', 'center');
+      if (ok) { c.strokeStyle = same ? '#ffd23f' : '#fff'; c.lineWidth = 3; c.strokeRect(q.x - 22, q.y - 21, 44, 46); }
+      c.globalAlpha = ok ? 1 : .4; this.marbleAt({ id: u.id, r, star }, clamp(u.x, r, W - r), clamp(u.y, 40, H - 20), 1.15); c.globalAlpha = 1; this.label(!ok ? '여기서 떼면 취소' : same ? '합체!' : o ? (own ? '자리 바꾸기' : '빈칸에 배치') : '여기에 배치', clamp(u.x, 60, W - 60), clamp(u.y, 60, H) - 30, 15, ok ? '#fff' : '#ff8a7a', 'center');
     }
     // 처음 하는 사람을 위한 안내: 아직 해 보지 않은 조작만 한 가지씩 보여 준다
     guide(sim, ui) {
-      if (ui.demo || ui.aim || ui.place || this.banner) return; const c = this.c, q = (this.t * .7) % 1, hint = (s, y) => this.label(s, W / 2, y + Math.sin(this.t * 5) * 2, 17, '#fff', 'center'), h = sim.heroes.find(h => h.dock && !h.fly), P = Sim.PADL;
+      if (ui.demo || ui.aim || ui.place || ui.mv || this.banner) return; const c = this.c, q = (this.t * .7) % 1, hint = (s, y) => this.label(s, W / 2, y + Math.sin(this.t * 5) * 2, 17, '#fff', 'center'), h = sim.heroes.find(h => h.dock && !h.fly);
       const hand = (x1, y1, x2, y2) => { const k = Math.min(1, q * 1.5), x = x1 + (x2 - x1) * k, y = y1 + (y2 - y1) * k; c.globalAlpha = q > .85 ? (1 - q) / .15 : 1; c.strokeStyle = '#fff'; c.lineWidth = 3; c.setLineDash([5, 5]); c.beginPath(); c.moveTo(x1, y1); c.lineTo(x, y); c.stroke(); c.setLineDash([]); for (const [r, col] of [[12, S.INK], [10, '#fff']]) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); } c.globalAlpha = 1; };
       if (sim.stage > 1 && this.flicked && this.parted) return;
       if (!sim.summons && sim.canSummon()) hint('영웅 버튼을 끌어서 원하는 칸에 놓으세요', 416);
-      else if (!this.flicked && h) { if (sim.loaded) { hand(P.x, P.y + 6, P.x, P.y + 66); hint('아래로 당겼다 놓으면 발사!', 416); } else { hand(h.x, h.y, P.x, P.y); hint('유닛을 발사대로 끌어오세요', 416); } }
-      else if (this.flicked && !this.parted && sim.gold >= 18) hint('봉을 누르면 장치로 강화할 수 있어요', 416);
-      else if (sim.items.some(i => i.t0 <= 0) && !Object.keys(sim.p.picks).length) hint('누르면 획득, 알로 맞히면 강화!', 405);
+      else if (!this.flicked && h && h.rest <= 0) { hand(h.x, h.y, h.x, h.y + 66); hint('유닛을 당겼다 놓으면 발사!', 412); }
+      else if (this.flicked && !this.parted && sim.gold >= 18) hint('봉과 벽을 누르면 강화, 끌면 이동!', 412);
+      else if (sim.items.some(i => i.t0 <= 0) && !Object.keys(sim.p.picks).length) hint('유닛으로 맞히거나 눌러서 먹이세요', 405);
       else if (!this.pinned && sim.heroes.some(h => h.fly && !h.ghost && h.y < Sim.DZ - 40)) hint('날아가는 유닛을 누르면 그 자리에 고정!', 416);
     }
     pinball(sim) {
@@ -272,10 +274,11 @@
         c.fillRect(x0 - 2, y - 10, 3, 20); c.fillRect(x0 + g.w - 1, y - 10, 3, 20); if (g.hit) { c.globalAlpha = g.hit; c.fillStyle = '#fff'; c.fillRect(x0, y - 8, g.w, 16); c.globalAlpha = 1; }
         this.label(b.jam > 0 ? '봉쇄' : g.type === 'swap' ? '분신' : '등급 +' + (g.type === 'up2' ? 2 : 1), g.x, y + .5, 12.5, col, 'center', '#12222b'); c.globalAlpha = 1;
       }
+      if (ui.mv) { const m = ui.mv, A = Board.AREA; c.strokeStyle = '#7dd8ff'; c.lineWidth = 1.5; c.setLineDash([5, 5]); c.strokeRect(A.x0 - 8, A.y0 - 8, A.x1 - A.x0 + 16, A.y1 - A.y0 + 16); c.setLineDash([]); if (m.at) { disc(m.at.x, m.at.y, 17, '#7dd8ff44'); c.strokeStyle = '#fff'; c.lineWidth = 2; c.stroke(); } }
       for (const q of b.slots) {
         fade(q); this.part(q, q.x, q.y, sim.pin > 0 ? 3 : sim.pinCd > 0 ? -1 : sim.lit); const P = CD.PARTS[q.type], can = !ui.demo && sim.gold >= sim.partCost(q, q.type === 'peg' ? 'bump' : q.type);
-        if (q.type !== 'peg') { this.label(P.name, q.x, q.y + 27, 12, '#fff', 'center'); for (let i = 0; i < q.lv; i++) disc(q.x + (i - (q.lv - 1) / 2) * 7, q.y + 37, 2.4, '#ffd23f'); }
-        if (can) { const X = q.x + (q.type === 'peg' ? 9 : 17), Y = q.y - (q.type === 'peg' ? 9 : 17); disc(X, Y, 6.5, S.INK); disc(X, Y, 5.2, '#1fa85a'); c.fillStyle = '#fff'; c.fillRect(X - 3, Y - .9, 6, 1.8); c.fillRect(X - .9, Y - 3, 1.8, 6); }   // 지금 강화할 수 있는 봉
+        if (ui.mv && ui.mv.q === q) continue; if (q.type !== 'peg') this.label(P.name + (q.lv > 1 ? ' ' + q.lv : ''), q.x, q.y + 20, 10.5, '#fff', 'center'); else if (q.lv > 1) this.label(q.lv, q.x, q.y + 13, 10, '#ffd23f', 'center');
+        if (can) { const X = q.x + (q.type === 'peg' ? 7 : 12), Y = q.y - (q.type === 'peg' ? 7 : 12); disc(X, Y, 4.8, S.INK); disc(X, Y, 3.8, '#1fa85a'); c.fillStyle = '#fff'; c.fillRect(X - 2.2, Y - .7, 4.4, 1.4); c.fillRect(X - .7, Y - 2.2, 1.4, 4.4); }   // 지금 강화할 수 있는 봉
       }
       const cur = b.cur; if (cur.on && b.energy > 0 && !ui.demo && sim.items.length) { if (b.device === 'magnet') { c.strokeStyle = '#ffd23f'; c.lineWidth = 2; const q = (this.t * 2) % 1; c.beginPath(); c.arc(cur.x, cur.y, 46 * (1 - q) + 9, 0, TAU); c.stroke(); this.img(S.icon('magnet'), cur.x - 8, cur.y - 8); } else { const a = clamp((cur.x - CX) / 100, -1, 1), s = Math.sign(a) || 1; c.fillStyle = '#ffd23f'; for (let i = 0; i < 3; i++) { const x = CX + a * (30 + i * 26); c.beginPath(); c.moveTo(x, cur.y - 11); c.lineTo(x + s * 15, cur.y); c.lineTo(x, cur.y + 11); c.fill(); } } }
     }
@@ -295,7 +298,7 @@
         if (sim.pin > 0) this.label('멀티볼 ' + Math.ceil(sim.pin), W / 2, 15, 17, '#ffd23f', 'center');
         c.fillStyle = '#1d1016d9'; c.fillRect(0, H - 27, W, 27); c.fillStyle = '#c4242c'; c.fillRect(0, H - 28, W, 2);
         { const w = 150, q = clamp(p.hp / p.s.maxHp, 0, 1), low = q <= .3 && Math.sin(this.t * 10) > 0; c.fillStyle = S.INK; c.fillRect(8, H - 20, w + 2, 14); c.fillStyle = '#5c1a20'; c.fillRect(9, H - 19, w, 12); c.fillStyle = low ? '#fff' : q > .5 ? '#4be08a' : q > .3 ? '#ffc23f' : '#ff4a3c'; c.fillRect(9, H - 19, w * q, 12); c.fillStyle = '#ffffff55'; c.fillRect(9, H - 19, w * q, 3); this.label(`목숨 ${p.hp}/${p.s.maxHp}`, 84, H - 12.5, 13.5, '#fff', 'center'); }
-        if (p.armor) this.label('방벽 ' + p.armor, 166, H - 12, 13, '#7dd8ff'); if (sim.splits) this.label('분신 ' + sim.splits + '회', W - 8, Sim.DZ - 11, 13, '#ff9ad4', 'right');
+        if (p.armor) this.label('방벽 ' + p.armor, 166, H - 12, 13, '#7dd8ff');
         this.label(Math.floor(sim.gold) + ' 골드', W - 8, H - 12, 16, '#ffd23f', 'right');
         this.label(Math.floor(sim.score).toLocaleString('ko-KR'), 10, 15, 15, '#fff'); this.label('구슬 ' + Math.floor(sim.coins), W - 10, 15, 14, '#ffd23f', 'right'); if (sim.combo > 9) this.label(sim.combo + ' 연속 처치', W - 10, 40, 16 + Math.min(8, sim.combo / 25), '#ff9d2e', 'right');
         if (!sim.boss) { const n = sim.steps.length; for (let i = 0; i < n; i++) { const x = W / 2 + (i - (n - 1) / 2) * 17, k = sim.steps[i], r = k === 'wave' ? 3.4 : 5.4; c.fillStyle = S.INK; c.beginPath(); c.arc(x, sim.pin > 0 ? 39 : 17, r + 1.6, 0, TAU); c.fill(); c.fillStyle = i < sim.stepI ? '#ffd23f' : i === sim.stepI ? (Math.sin(this.t * 8) > 0 ? '#fff' : '#ff9d2e') : k === 'wave' ? '#a8948a' : '#e0403c'; c.beginPath(); c.arc(x, sim.pin > 0 ? 39 : 17, r, 0, TAU); c.fill(); } }
