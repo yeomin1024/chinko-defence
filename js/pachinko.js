@@ -1,4 +1,4 @@
-// VERSION: v5.0.0 — 2026-12-24 — 촘촘한 봉을 걷어내고 핀볼 장치 배치로 교체
+// VERSION: v6.0.0 — 2026-12-24 — 유닛 체력과 교전, 중력, 위치 고정, 강화 장치, 끌어서 배치
 // 알까기 구역의 핀볼 장치: 봉, 범퍼, 킥커, 회전막대, 스피너, 사출구, 포털, 가속판, 777 표적, 강화 구간.
 // 영웅 알, 핀볼 구슬, 전리품, 밀려난 적이 모두 collide() 하나를 함께 쓴다.
 (function (CD) {
@@ -8,13 +8,13 @@
   // 좌우 대칭 배치. 가운데와 양옆에 넓은 길을 남겨 겨냥한 대로 나가게 한다.
   const m = a => a.flatMap(([x, ...r]) => [[x, ...r], [360 - x, ...r]]);
   const LAYOUT = [
-    { bump: [[180, 205], ...m([[88, 285]])], peg: m([[40, 190]]), sling: 1, spin: [[180, 320]], rotor: [], hole: [], portal: [], boost: [] },
-    { bump: m([[110, 215]]), peg: m([[60, 310]]), sling: 1, spin: [[180, 160]], rotor: [], hole: [[180, 300]], portal: [[40, 160], [320, 380]], boost: [] },
-    { bump: m([[70, 195]]), peg: [], sling: 1, spin: m([[116, 345]]), rotor: [[180, 250, 44, 1.6]], hole: [], portal: [], boost: m([[36, 330]]) },
-    { bump: [[180, 330]], peg: m([[40, 300]]), sling: 1, spin: [[180, 245]], rotor: [[96, 225, 36, 1.8], [264, 225, 36, -1.8]], hole: [[180, 165]], portal: [[36, 160], [324, 385]], boost: [] },
-    { bump: [[180, 180], ...m([[100, 235]])], peg: [], sling: 1, spin: m([[60, 320]]), rotor: [[180, 318, 42, 2]], hole: m([[34, 200]]), portal: [], boost: m([[126, 400]]) },
+    { pad: [[110, 150], [250, 150], [180, 262], [180, 395]], bump: [[180, 205], ...m([[88, 285]])], peg: m([[40, 190]]), sling: 1, spin: [[180, 320]], rotor: [], hole: [], portal: [], boost: [] },
+    { pad: [[100, 140], [262, 140], [180, 225], [110, 385]], bump: m([[110, 215]]), peg: m([[60, 310]]), sling: 1, spin: [[180, 160]], rotor: [], hole: [[180, 300]], portal: [[40, 160], [320, 380]], boost: [] },
+    { pad: [[120, 140], [240, 140], [180, 335], [180, 405]], bump: m([[70, 195]]), peg: [], sling: 1, spin: m([[116, 345]]), rotor: [[180, 250, 44, 1.6]], hole: [], portal: [], boost: m([[36, 330]]) },
+    { pad: [[110, 150], [250, 150], [95, 330], [265, 330]], bump: [[180, 330]], peg: m([[40, 300]]), sling: 1, spin: [[180, 245]], rotor: [[96, 225, 36, 1.8], [264, 225, 36, -1.8]], hole: [[180, 165]], portal: [[36, 160], [324, 385]], boost: [] },
+    { pad: [[110, 150], [250, 150], [180, 245], [180, 400]], bump: [[180, 180], ...m([[100, 235]])], peg: [], sling: 1, spin: m([[60, 320]]), rotor: [[180, 318, 42, 2]], hole: m([[34, 200]]), portal: [], boost: m([[126, 400]]) },
   ];
-  const SPOTS = [[70, 150], [180, 140], [290, 150], [180, 268], [60, 250], [300, 250], [180, 385], [90, 370], [270, 370]];
+  const SPOTS = []; for (const y of [130, 175, 235, 270, 300, 350, 372, 395, 420]) for (const x of [58, 120, 180, 240, 302]) SPOTS.push([x, y]);   // 다른 장치와 겹치는 자리는 뽑을 때 제외
 
   class Board {
     constructor(rng, hooks, stage) {
@@ -28,8 +28,10 @@
       this.slings = L.sling ? [{ x1: 22, y1: 372, x2: 62, y2: 424 }, { x1: 338, y1: 372, x2: 298, y2: 424 }].map(s => ({ ...s, r: 5, e: .7, kick: 230, hit: 0, sling: 1 })) : [];
       this.rotors = L.rotor.map(([x, y, len, w]) => ({ x, y, len, w, a: 0, r: 5, e: .7, kick: 0, hit: 0, rotor: 1 }));
       this.spins = C(L.spin, { w: 58, v: 0, a: 0 }); this.holes = C(L.hole, { r: 16 }); this.portals = C(L.portal, { r: 15 }); this.boosts = C(L.boost, { r: 17 });
+      this.pads = []; for (const [x, y] of L.pad) this.pads.push({ x, y, r: 19, type: this.rollPad(), cd: 0, hit: 0 });
       this.circles = [...this.targets, ...this.bumps, ...this.pegs];
     }
+    rollPad() { const used = (this.pads || []).map(p => p.type); return this.rng.pick(Object.keys(CD.PADS).filter(k => !used.includes(k))); }
     // o={x,y,vx,vy,r}를 모든 고체 장치와 충돌시킨다. dry=미리보기(장치 상태를 바꾸지 않음)
     collide(o, cb, dry) {
       const res = (q, px, py, sx, sy) => {
@@ -43,14 +45,14 @@
       for (const q of this.rotors) { const c = Math.cos(q.a) * q.len, s = Math.sin(q.a) * q.len; seg(q, q.x - c, q.y - s, q.x + c, q.y + s); }
     }
     shuffleGates() {
-      const old = this.gates.map(g => g.key), pick = this.rng.sample(SPOTS.map((s, i) => i).filter(i => !old.includes(i)), this.gateN);
+      const old = this.gates.map(g => g.key), pick = this.rng.sample(SPOTS.map((s, i) => i).filter(i => !old.includes(i) && ![...this.pads, ...this.circles, ...this.holes, ...this.portals, ...this.spins, ...this.rotors].some(q => Math.abs(q.x - SPOTS[i][0]) < 66 && Math.abs(q.y - SPOTS[i][1]) < 30)), this.gateN);
       this.gates = pick.map((i, k) => { const roll = this.rng.next(), type = roll < .5 ? 'up1' : roll < .68 ? 'up2' : 'swap', w = this.gateW * (type === 'up2' ? .8 : 1); return { id: ++Board.gid, key: i, x: CD.clamp(SPOTS[i][0], w / 2 + 6, 354 - w / 2), y: SPOTS[i][1], w, type, hit: 0 }; });
       this.gateT = this.period; CD.Log.debug('GATE', { event: 'move', period: this.period, gates: this.gates.map(g => `${g.type}@${g.x | 0},${g.y | 0}`).join('|') });
     }
     addEnergy(type, sec) { this.device = type; this.energy = Math.min(DEVICE_MAX, this.energy + sec); }
     step(dt, busy) {
       this.gateT -= dt; if (this.gateT <= 0) this.shuffleGates(); if (this.jam > 0) this.jam -= dt;
-      for (const q of this.rotors) q.a += q.w * dt; for (const q of this.spins) { q.a += q.v * dt; q.v *= 1 - 1.6 * dt; }
+      for (const q of this.pads) if (q.cd > 0 && (q.cd -= dt) <= 0) { q.type = null; q.type = this.rollPad(); } for (const q of this.rotors) q.a += q.w * dt; for (const q of this.spins) { q.a += q.v * dt; q.v *= 1 - 1.6 * dt; }
       this.using = this.cur.on && this.energy > 0 && busy; if (this.using) this.energy = Math.max(0, this.energy - dt); this.cur.x = CD.clamp(this.cur.x, X0, X1); this.cur.y = CD.clamp(this.cur.y, 60, DZ - 10);
     }
   }

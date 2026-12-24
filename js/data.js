@@ -1,4 +1,4 @@
-// VERSION: v5.0.0 — 2026-12-24 — 디펜스/알까기 구역 분리, 대규모 물량, 핀볼 장치
+// VERSION: v6.0.0 — 2026-12-24 — 유닛 체력과 교전, 중력, 위치 고정, 강화 장치, 끌어서 배치
 // 밸런스 데이터. 수치를 바꾸면 CHANGELOG에 기록하고 `tests/balance-all.sh`로 전후를 비교할 것.
 (function (CD) {
   'use strict';
@@ -24,7 +24,7 @@
     berserk:{ name: '광전사', el: 'fire', cl: 'warrior', hit: 36, m: 1.5, dmg: 20, rate: 1.5, range: 62, atk: 'melee', desc: '기세 효과 2배' },
     pyro:   { name: '화염술사', el: 'fire', cl: 'mage', hit: 20, m: 1, dmg: 20, rate: .8, range: 210, atk: 'blast', area: 44, desc: '폭발 화염구' },
     sniper: { name: '저격수', el: 'ice', cl: 'ranger', hit: 20, m: .9, dmg: 38, rate: .6, range: 300, atk: 'pierce', desc: '전장 전체 관통 저격' },
-    knight: { name: '기사', el: 'ice', cl: 'warrior', hit: 34, m: 2.4, dmg: 16, rate: 1.1, range: 58, atk: 'melee', desc: '무거운 알. 적을 막아 세운다' },
+    knight: { name: '기사', el: 'ice', cl: 'warrior', hit: 34, m: 2.4, dmg: 16, rate: 1.1, range: 58, atk: 'melee', desc: '튼튼한 방패. 받는 피해 -40%' },
     frost:  { name: '서리술사', el: 'ice', cl: 'mage', hit: 18, m: 1, dmg: 10, rate: .8, range: 110, atk: 'nova', desc: '주변을 얼리는 파동' },
     boxer:  { name: '권투가', el: 'bolt', cl: 'warrior', hit: 32, m: 1.3, dmg: 11, rate: 2.4, range: 56, atk: 'melee', knock: 90, desc: '때릴 때마다 밀쳐냄' },
     storm:  { name: '번개술사', el: 'bolt', cl: 'mage', hit: 20, m: 1, dmg: 13, rate: 1.1, range: 190, atk: 'chain', desc: '다섯 명에게 튀는 번개' },
@@ -41,6 +41,15 @@
     'bolt+ice':    { name: '초전도', dmg: 1.4, r: 100, vul: 5, slow: 2, col: '#b8ecff' }, 'fire+poison': { name: '유독 화염', dmg: 1.2, r: 90, burn: 4, poison: 3, col: '#d8f060' },
     'ice+poison':  { name: '맹독 서리', dmg: 1, r: 95, freeze: 1.6, poison: 2, col: '#a0f0d0' }, 'bolt+poison': { name: '감전 확산', dmg: 1.6, r: 130, poison: 2, chain: 1, col: '#e8ff70' },
   };
+  // ── 강화 장치 ── 알이 지나가면 발동. 어떤 장치든 지날 때마다 그 영웅의 훈련 단계가 영구히 1 오른다(공격, 체력 +4%)
+  CD.PADS = {
+    heal:   { name: '회복', col: '#1fa85a', desc: '체력 40% 회복' }, rate: { name: '연사', col: '#d8a010', desc: '12초간 공격 속도 +60%' },
+    atk:    { name: '공격', col: '#d8342c', desc: '12초간 공격력 +50%' }, shield: { name: '보호막', col: '#2f8fd8', desc: '최대 체력 40%만큼 피해 흡수' },
+    giant:  { name: '거대화', col: '#8a45d6', desc: '착지할 때까지 1.5배로 커짐' }, coin: { name: '골드', col: '#b8860b', desc: '골드 +5' }, bomb: { name: '폭발', col: '#e2661c', desc: '그 자리에서 폭발' },
+  };
+  CD.LV_MAX = 30; CD.LV_GAIN = .04;
+  // 영웅 체력: 전사는 앞에서 버티고 나머지는 약하다
+  CD.HERO_HP = { warrior: 340, support: 170, ranger: 130, mage: 130 };
   CD.reactKey = (a, b) => [a, b].sort().join('+');
 
   // ── 전리품 ── cat=분류(색과 모양), v[grade]=등급별 수치
@@ -53,8 +62,8 @@
     it('ticket', 'hero', 'use', '영웅', '영웅 초대장', 8, G(1, 1, 2, 3), v => v + '성', v => `무작위 ${v}성 영웅`),
     it('star', 'hero', 'use', '승급', '승급 도장', 4, G(1, 2, 3, 3), v => v + '→' + (v + 1) + '성', v => `${v}성 이하 영웅 하나를 승급`),
     it('gold', 'hero', 'use', '골드', '골드 주머니', 6, G(12, 22, 40, 75), N, v => `골드 +${v}`),
-    it('dmg', 'power', 'stat', '공격', '화약 강화', 9, G(.08, .13, .2, .32), P, v => `타워 공격력 +${pct(v)}`),
-    it('rate', 'power', 'stat', '연사', '속사 장치', 8, G(.06, .1, .16, .25), P, v => `디펜스 공격 속도 +${pct(v)}`),
+    it('dmg', 'power', 'stat', '공격', '화약 강화', 9, G(.08, .13, .2, .32), P, v => `공격력 +${pct(v)}`),
+    it('rate', 'power', 'stat', '연사', '속사 장치', 8, G(.06, .1, .16, .25), P, v => `공격 속도 +${pct(v)}`),
     it('crit', 'power', 'stat', '치명', '정밀 조준경', 5, G(.08, .13, .2, .3), P, v => `치명타 확률 +${pct(v)}`),
     it('range', 'power', 'stat', '사거리', '망원 렌즈', 4, G(.08, .12, .18, .26), P, v => `사거리 +${pct(v)}`),
     it('expl', 'power', 'stat', '폭발', '작열탄', 4, G(.1, .16, .25, .4), P, v => `명중 시 폭발 피해 ${pct(v)}`),
@@ -64,7 +73,7 @@
     it('push', 'marble', 'stat', '밀치기', '탄력 고무', 5, G(.15, .25, .4, .6), P, v => `밀치는 힘과 벽 충돌 피해 +${pct(v)}`),
     it('ki', 'marble', 'stat', '기세', '기세 부적', 5, G(2, 3, 5, 8), N, v => `기세 최대치 +${v}`),
     it('split', 'marble', 'use', '분신', '분신 가루', 5, G(3, 5, 8, 12), v => v + '회', v => `다음 ${v}번 발사에 분신 2개`),
-    it('heal', 'life', 'use', '회복', '도시락', 6, G(3, 5, 8, 99), v => v > 8 ? '전부' : N(v), v => v > 8 ? '목숨 전부 회복' : `목숨 ${v} 회복`),
+    it('heal', 'life', 'use', '회복', '도시락', 6, G(3, 5, 8, 99), v => v > 8 ? '전부' : N(v), v => (v > 8 ? '목숨 전부 회복' : `목숨 ${v} 회복`) + ', 영웅 체력 전부 회복'),
     it('maxHp', 'life', 'stat', '최대↑', '강심장', 3, G(2, 3, 4, 6), N, v => `최대 목숨 +${v}, 회복`),
     it('shield', 'life', 'use', '방어', '방벽', 5, G(3, 5, 8, 12), v => v + '회', v => `돌파 ${v}회 방어`),
     it('magnet', 'device', 'device', '자석', '자석 장치', 4, G(10, 15, 22, 32), v => v + '초', v => `전리품을 손가락으로 끌기 ${v}초`),
@@ -76,9 +85,9 @@
   CD.RELICS = [
     { id: 'twin', name: '쌍둥이 알', desc: '디펜스 구역에서 튕길 때마다 분신 1개가 함께 나간다' },
     { id: 'homing', name: '자석 구슬', desc: '날아가는 알이 가까운 적 쪽으로 휜다' },
-    { id: 'quake', name: '착지 충격', desc: '알이 멈출 때 주변에 충격파를 일으킨다' },
+    { id: 'quake', name: '착지 충격', desc: '알이 고정되거나 돌격을 시작할 때 주변에 충격파를 일으킨다' },
     { id: 'snow', name: '눈덩이', desc: '날아가는 알이 튕길수록 커진다' },
-    { id: 'glass', name: '유리 구슬', desc: '알까기 피해 2배. 대신 타워 공격력 -15%' },
+    { id: 'glass', name: '유리 구슬', desc: '알까기 피해 2배. 대신 일반 공격력 -15%' },
     { id: 'crowd', name: '넓은 판', desc: '영웅 최대 인원 +2' },
     { id: 'goldpin', name: '황금 핀', desc: '강화 구간이 하나 늘어난다' },
     { id: 'wide', name: '넓은 관문', desc: '강화 구간 폭 +45%' },
@@ -101,39 +110,39 @@
   // ── 몬스터 ── m=무게(가벼울수록 잘 밀림), shots=공격 후보
   // pack=한 번에 몰려오는 수, fodder=물량 담당(쓸어버리는 적), leak=방어선을 넘었을 때 잃는 목숨
   CD.ENEMIES = {
-    slime:   { name: '젤리 졸병', hp: 11, spd: 27, m: 1, w: 20, h: 16, pack: [10, 16], fodder: 1, from: 1, ai: 'hop', pts: 5, gold: .5 },
-    grunt:   { name: '고블린 졸개', hp: 16, spd: 24, m: 1.2, w: 17, h: 26, pack: [10, 18], fodder: 1, from: 1, ai: 'walk', pts: 6, gold: .55 },
-    bat:     { name: '돌진 박쥐', hp: 9, spd: 38, m: .7, w: 24, h: 18, pack: [7, 12], fodder: 1, from: 2, ai: 'fly', pts: 6, gold: .5 },
-    rifle:   { name: '고블린 소총수', hp: 34, spd: 19, m: 1.4, w: 18, h: 28, pack: [2, 3], from: 1, ai: 'walk', cd: 4.5, shots: ['shot'], pts: 20, gold: 1.6 },
-    bomber:  { name: '폭탄 두더지', hp: 46, spd: 19, m: 1.7, w: 20, h: 24, pack: [1, 2], from: 2, ai: 'walk', cd: 5, shots: ['lob'], pts: 30, gold: 2 },
-    shield:  { name: '방패병', hp: 40, shield: 45, spd: 17, m: 3, w: 22, h: 30, pack: [5, 7], from: 2, ai: 'walk', pts: 25, gold: 1.4 },
-    boar:    { name: '돌격 멧돼지', hp: 60, spd: 24, m: 2.4, w: 28, h: 26, pack: [2, 4], from: 2, ai: 'walk', cd: 5, shots: ['dash'], pts: 35, gold: 1.8 },
-    split:   { name: '분열 젤리', hp: 36, spd: 22, m: 1.5, w: 26, h: 22, pack: [4, 7], from: 3, ai: 'hop', pts: 25, gold: 1 },
-    mage:    { name: '부유 주술사', hp: 60, spd: 18, m: 1.2, w: 22, h: 32, pack: [1, 2], from: 3, ai: 'fly', cd: 5.5, shots: ['heal', 'orb'], pts: 45, gold: 2.5 },
-    sniper:  { name: '해골 저격수', hp: 48, spd: 16, m: 1.2, w: 18, h: 32, pack: [1, 2], from: 3, ai: 'walk', cd: 5.5, shots: ['snipe'], pts: 45, gold: 2.5 },
-    tank:    { name: '깡통 전차', hp: 260, spd: 13, m: 8, w: 40, h: 34, pack: [1, 2], from: 4, ai: 'walk', cd: 4.5, shots: ['lob', 'fan3'], pts: 90, gold: 5, leak: 3 },
+    slime:   { name: '젤리 졸병', hp: 11, atk: 4, spd: 27, m: 1, w: 20, h: 16, pack: [10, 16], fodder: 1, from: 1, ai: 'hop', pts: 5, gold: .5 },
+    grunt:   { name: '고블린 졸개', hp: 16, atk: 5, spd: 24, m: 1.2, w: 17, h: 26, pack: [10, 18], fodder: 1, from: 1, ai: 'walk', pts: 6, gold: .55 },
+    bat:     { name: '돌진 박쥐', hp: 9, atk: 3.5, spd: 38, m: .7, w: 24, h: 18, pack: [7, 12], fodder: 1, from: 2, ai: 'fly', pts: 6, gold: .5 },
+    rifle:   { name: '고블린 소총수', hp: 34, atk: 6, spd: 19, m: 1.4, w: 18, h: 28, pack: [2, 3], from: 1, ai: 'walk', cd: 4.5, shots: ['shot'], pts: 20, gold: 1.6 },
+    bomber:  { name: '폭탄 두더지', hp: 46, atk: 8, spd: 19, m: 1.7, w: 20, h: 24, pack: [1, 2], from: 2, ai: 'walk', cd: 5, shots: ['lob'], pts: 30, gold: 2 },
+    shield:  { name: '방패병', hp: 40, atk: 8, shield: 45, spd: 17, m: 3, w: 22, h: 30, pack: [5, 7], from: 2, ai: 'walk', pts: 25, gold: 1.4 },
+    boar:    { name: '돌격 멧돼지', hp: 60, atk: 14, spd: 24, m: 2.4, w: 28, h: 26, pack: [2, 4], from: 2, ai: 'walk', cd: 5, shots: ['dash'], pts: 35, gold: 1.8 },
+    split:   { name: '분열 젤리', hp: 36, atk: 8, spd: 22, m: 1.5, w: 26, h: 22, pack: [4, 7], from: 3, ai: 'hop', pts: 25, gold: 1 },
+    mage:    { name: '부유 주술사', hp: 60, atk: 8, spd: 18, m: 1.2, w: 22, h: 32, pack: [1, 2], from: 3, ai: 'fly', cd: 5.5, shots: ['heal', 'orb'], pts: 45, gold: 2.5 },
+    sniper:  { name: '해골 저격수', hp: 48, atk: 6, spd: 16, m: 1.2, w: 18, h: 32, pack: [1, 2], from: 3, ai: 'walk', cd: 5.5, shots: ['snipe'], pts: 45, gold: 2.5 },
+    tank:    { name: '깡통 전차', hp: 260, atk: 22, spd: 13, m: 8, w: 40, h: 34, pack: [1, 2], from: 4, ai: 'walk', cd: 4.5, shots: ['lob', 'fan3'], pts: 90, gold: 5, leak: 3 },
   };
   CD.MIDS = {
-    golem:  { name: '벽돌 골렘', hp: 620, spd: 9, m: 30, w: 56, h: 56, ai: 'walk', cd: 3.4, shots: ['lob3', 'wave'], pts: 400, gold: 20, leak: 5 },
-    shaman: { name: '북치는 주술사', hp: 560, spd: 9, m: 20, w: 40, h: 46, ai: 'fly', cd: 3.2, shots: ['summonBat', 'heal', 'fan5'], pts: 400, gold: 20, leak: 5 },
-    biker:  { name: '폭주 바이크', hp: 600, spd: 12, m: 20, w: 40, h: 50, ai: 'walk', cd: 3.2, shots: ['burst', 'dash'], pts: 400, gold: 20, leak: 5 },
+    golem:  { name: '벽돌 골렘', hp: 620, atk: 40, spd: 9, m: 30, w: 56, h: 56, ai: 'walk', cd: 3.4, shots: ['lob3', 'wave'], pts: 400, gold: 20, leak: 5 },
+    shaman: { name: '북치는 주술사', hp: 560, atk: 30, spd: 9, m: 20, w: 40, h: 46, ai: 'fly', cd: 3.2, shots: ['summonBat', 'heal', 'fan5'], pts: 400, gold: 20, leak: 5 },
+    biker:  { name: '폭주 바이크', hp: 600, atk: 40, spd: 12, m: 20, w: 40, h: 50, ai: 'walk', cd: 3.2, shots: ['burst', 'dash'], pts: 400, gold: 20, leak: 5 },
   };
   CD.BOSSES = {
-    king:   { name: '젤리 대왕', hp: 1500, spd: 7, m: 45, w: 84, h: 68, ai: 'hop', cd: 3, shots: ['summonSlime', 'lob3', 'wave'], pts: 1500, gold: 45, leak: 8 },
-    crab:   { name: '강철 꽃게', hp: 1500, spd: 7, m: 55, w: 96, h: 58, ai: 'walk', cd: 2.8, shots: ['beam', 'burst', 'lob3'], pts: 2000, gold: 45, leak: 8 },
-    dragon: { name: '뼈다귀 비룡', hp: 1500, spd: 8, m: 40, w: 76, h: 66, ai: 'fly', cd: 2.8, shots: ['fan5', 'ring', 'summonBat'], pts: 2500, gold: 45, leak: 8 },
-    witch:  { name: '서리 마녀', hp: 1450, spd: 8, m: 35, w: 48, h: 68, ai: 'fly', cd: 2.6, shots: ['ring', 'wave', 'heal', 'burst'], pts: 3000, gold: 45, leak: 8 },
-    jackpot:{ name: '잭팟 마왕', hp: 1900, spd: 7, m: 60, w: 86, h: 96, ai: 'walk', cd: 2.5, shots: ['jam', 'beam', 'lob3', 'summonSlime', 'ring'], pts: 5000, gold: 60, leak: 8 },
+    king:   { name: '젤리 대왕', hp: 1500, atk: 55, spd: 7, m: 45, w: 84, h: 68, ai: 'hop', cd: 3, shots: ['summonSlime', 'lob3', 'wave'], pts: 1500, gold: 45, leak: 8 },
+    crab:   { name: '강철 꽃게', hp: 1500, atk: 55, spd: 7, m: 55, w: 96, h: 58, ai: 'walk', cd: 2.8, shots: ['beam', 'burst', 'lob3'], pts: 2000, gold: 45, leak: 8 },
+    dragon: { name: '뼈다귀 비룡', hp: 1500, atk: 55, spd: 8, m: 40, w: 76, h: 66, ai: 'fly', cd: 2.8, shots: ['fan5', 'ring', 'summonBat'], pts: 2500, gold: 45, leak: 8 },
+    witch:  { name: '서리 마녀', hp: 1450, atk: 45, spd: 8, m: 35, w: 48, h: 68, ai: 'fly', cd: 2.6, shots: ['ring', 'wave', 'heal', 'burst'], pts: 3000, gold: 45, leak: 8 },
+    jackpot:{ name: '잭팟 마왕', hp: 1900, atk: 65, spd: 7, m: 60, w: 86, h: 96, ai: 'walk', cd: 2.5, shots: ['jam', 'beam', 'lob3', 'summonSlime', 'ring'], pts: 5000, gold: 60, leak: 8 },
   };
   CD.STAGES = [
     { name: '석양의 폐허', theme: 'city',   mid: 'golem',  boss: 'king' }, { name: '독버섯 정글', theme: 'jungle', mid: 'biker',  boss: 'crab' },
     { name: '사막 제철소', theme: 'desert', mid: 'shaman', boss: 'dragon' }, { name: '얼어붙은 항구', theme: 'ice',  mid: 'golem',  boss: 'witch' },
     { name: '마왕의 오락실', theme: 'palace', mid: 'biker', boss: 'jackpot' },
   ];
-  const HP = [.9, 8, 42, 170, 480], MID = [1.4, 15, 80, 310, 850], BOSS = [2.4, 22, 115, 450, 1250];
+  const HP = [.75, 6.5, 38, 175, 540], MID = [1.3, 12, 70, 315, 950], BOSS = [2.1, 19, 105, 470, 1420];
   const curve = (t, n, over) => t[Math.min(n, 5) - 1] * Math.pow(over, Math.max(0, n - 5));
   CD.difficulty = n => ({
-    hp: curve(HP, n, 1.7), midHp: curve(MID, n, 1.75), bossHp: curve(BOSS, n, 1.75), speed: Math.min(2.4, .82 + n * .22), cd: Math.max(.5, 1.15 - n * .1),
+    hp: curve(HP, n, 1.7), midHp: curve(MID, n, 1.75), bossHp: curve(BOSS, n, 1.75), atk: [1, 2.4, 5.4, 12, 24][Math.min(n, 5) - 1] * Math.pow(1.5, Math.max(0, n - 5)), speed: Math.min(2.4, .82 + n * .22), cd: Math.max(.5, 1.15 - n * .1),
     count: 56 + n * 24, interval: Math.max(.6, 1.7 - n * .18), elite: Math.min(.5, .08 + n * .06), alive: Math.min(170, 70 + n * 20), dropEvery: 34 + n * 20,
   });
   CD.AFFIXES = {
@@ -149,8 +158,8 @@
   };
   CD.META = [
     { id: 'hp',     name: '체력 단련', desc: '시작 목숨 +2', max: 2, cost: [120, 320] },
-    { id: 'dmg',    name: '화약 창고', desc: '디펜스와 알까기 피해 +6%', max: 5, cost: [40, 80, 140, 220, 320] },
-    { id: 'rate',   name: '기름칠', desc: '디펜스 공격 속도 +5%', max: 5, cost: [40, 80, 140, 220, 320] },
+    { id: 'dmg',    name: '화약 창고', desc: '공격과 알까기 피해 +6%', max: 5, cost: [40, 80, 140, 220, 320] },
+    { id: 'rate',   name: '기름칠', desc: '공격 속도 +5%', max: 5, cost: [40, 80, 140, 220, 320] },
     { id: 'luck',   name: '단골 손님', desc: '전리품 확률 +8%', max: 4, cost: [50, 100, 180, 280] },
     { id: 'wide',   name: '핀 벌리기', desc: '강화 구간 폭 +8%', max: 4, cost: [50, 100, 180, 280] },
     { id: 'energy', name: '비상금', desc: '시작 골드 +8', max: 4, cost: [30, 60, 100, 160] },

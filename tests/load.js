@@ -1,4 +1,4 @@
-// VERSION: v5.0.0 — 2026-12-24 — 디펜스/알까기 구역 분리, 대규모 물량, 핀볼 장치
+// VERSION: v6.0.0 — 2026-12-24 — 유닛 체력과 교전, 중력, 위치 고정, 강화 장치, 끌어서 배치
 for (const f of ['core', 'data', 'pachinko', 'sim', 'bot']) require('../js/' + f + '.js');
 const CD = globalThis.CD;
 CD.Log.level = process.env.LOG || 'WARN';
