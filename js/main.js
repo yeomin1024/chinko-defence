@@ -1,4 +1,4 @@
-// VERSION: v6.0.0 — 2026-12-24 — 유닛 체력과 교전, 중력, 위치 고정, 강화 장치, 끌어서 배치
+// VERSION: v7.0.0 — 2026-12-24 — 칸 배치와 발사대, 레벨과 경험치, 봉 강화, 전원 원거리, 비행 중 무적
 // 입력, 고정 시간 루프, DOM UI, 저장(localStorage). 게임 규칙은 sim.js에만 둔다.
 (function (CD) {
   'use strict';
@@ -13,7 +13,7 @@
       if (!Array.isArray(store.unlocked)) store.unlocked = ['hana'];
       if (!CD.CHARS[store.char]) store.char = 'hana';
       if (!CD.Sim.validDeck(store.deck)) store.deck = CD.DECK0.slice();
-      if (store.run && store.run.v !== 4) { Log.info('SAVE', { event: 'old_run_dropped', reason: '규칙이_다른_이전_버전의_판' }); store.run = null; }   // 구슬, 강화, 해금은 유지된다
+      if (store.run && store.run.v !== 5) { Log.info('SAVE', { event: 'old_run_dropped', reason: '규칙이_다른_이전_버전의_판' }); store.run = null; }   // 구슬, 강화, 해금은 유지된다
       if (store.run && !CD.Sim.validSave(store.run)) { Log.warn('SAVE', { reason: '저장된_판이_손상됨', next: '이어하기_비활성화' }); store.run = null; }
     }
   } catch (e) { Log.warn('SAVE', { stage: 'load', error: e.message, next: '기본값으로_시작' }); }
@@ -33,6 +33,7 @@
     if (e.code === 'KeyL') { $('log').hidden = !$('log').hidden; showLog(); return; }
     if (e.code === 'KeyM') return toggleMute();
     if (e.code === 'KeyF' && !e.repeat) return full();
+    if (state === 'part' && e.code === 'Escape') { e.preventDefault(); state = 'play'; paused = false; hide(); return; }
     if (state === 'play' || state === 'pause') { if ((e.code === 'KeyP' || e.code === 'Escape') && !e.repeat) { e.preventDefault(); return pause(state === 'play'); } }
     if (state === 'play') { const k = MAP[e.code]; if (k) { e.preventDefault(); keys.add(k); } else if (e.code === 'Space') { e.preventDefault(); }
       const dg = /^(?:Digit|Numpad)([1-6])$/.exec(e.code); if (dg && !e.repeat) summon(sim.pool[dg[1] - 1]); if (e.code === 'KeyQ' && !e.repeat) skill(); return; }
@@ -41,28 +42,37 @@
     const n = { Digit1: 0, Digit2: 1, Digit3: 2, Numpad1: 0, Numpad2: 1, Numpad3: 2 }[e.code]; if (n !== undefined && !e.repeat) { const b = over.querySelectorAll('.card')[n]; if (b) b.click(); }
   });
   addEventListener('keyup', e => { if (e.code === 'Space' && (state === 'choose' || state === 'over')) e.preventDefault(); const k = MAP[e.code]; if (k) keys.delete(k); });
-  const release = () => { keys.clear(); aim.id = aim.h = ctl.id = null; aim.p = 0; place.id = null; place.pid = null; };
+  const release = () => { keys.clear(); aim.id = aim.h = ctl.id = null; aim.p = 0; place.id = place.h = place.pid = null; };
   addEventListener('blur', () => { release(); if (state === 'play') pause(true); });
   document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'play') pause(true); });
-  // 터치/마우스: 영웅을 당겼다 놓으면 반대쪽으로 튕긴다(짧게 누르면 선택). 전리품은 누르면 획득.
+  // 터치/마우스: 디펜스 유닛을 끌면 다른 칸이나 발사대로 옮긴다(짧게 누르면 선택). 발사대의 유닛을 당겼다 놓으면 발사.
+  // 전리품은 누르면 획득, 봉과 장치는 누르면 강화 화면.
   // 전리품이 있을 때 빈 곳을 누르면 조작 장치(자석, 기울임)가 작동한다. 손가락마다 따로 추적한다.
   const PULL = 105, DEAD = 12, cab = $('cab'), at = e => { const r = cv.getBoundingClientRect(), k = CD.W / r.width; return { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k }; };
   // 영웅 버튼을 누른 채 끌면 유닛이 손가락 위쪽을 따라오고, 뗀 자리에 놓인다. 제자리에서 떼면 빈자리에 자동 배치.
-  const place = { pid: null, id: null, x: 0, y: 0, moved: false };
+  const place = { pid: null, id: null, h: null, x: 0, y: 0, moved: false };
   function grab(id, e) { if (demo || state !== 'play' || place.pid !== null || (e.button | 0) > 0) return; if (!sim.canSummon()) { A.play('fizzle'); rd.text(CD.W / 2, 440, sim.total >= sim.p.s.cap ? '정원이 가득 찼습니다' : '골드가 부족합니다', '#ff8a7a', 16, .9); return; } A.init(); e.preventDefault(); Object.assign(place, { pid: e.pointerId, id, sx: e.clientX, sy: e.clientY, moved: false, lift: e.pointerType === 'mouse' ? 0 : 44 }); sel = null; cab.setPointerCapture(e.pointerId); drag(e); }
   function drag(e) { const q = at(e); place.x = q.x; place.y = q.y - place.lift; if (Math.hypot(e.clientX - place.sx, e.clientY - place.sy) > 14) place.moved = true; }
-  function drop(e) { const { id, x, y, moved } = place; place.pid = place.id = null; hudT = 0; if (state !== 'play' || e.type === 'pointercancel') return; if (!moved) summon(id); else if (y < CD.Sim.LINE + 26 && y > CD.Sim.DZ - 60) summon(id, x, y); }
+  function lift(u, e) { Object.assign(place, { pid: e.pointerId, id: u.id, h: u, sx: e.clientX, sy: e.clientY, moved: false, lift: e.pointerType === 'mouse' ? 0 : 36 }); drag(e); }
+  function drop(e) {
+    const { id, h: u, x, y, moved } = place; place.pid = place.id = place.h = null; hudT = 0; if (state !== 'play' || e.type === 'pointercancel') return; const ok = y < CD.Sim.LINE + 26 && y > CD.Sim.DZ - 60;
+    if (!u) { if (!moved) summon(id); else if (ok) summon(id, x, y); return; }
+    if (!sim.heroes.includes(u)) return; if (!moved) sel = sel === u ? null : u; else if (ok) { const r = sim.moveHero(u, x, y); sel = null; if (r && r !== 'merge') A.play('ui'); }
+  }
   const flyAt = q => { let t = null, bd = 64 * 64; for (const h of sim.heroes) if (!h.ghost && h.fly && !h.dock && !h.enter) { const d = CD.dist2(h.x, h.y, q.x, q.y); if (d < bd) { bd = d; t = h; } } return t; };
   const heroAt = q => { let t = null, bd = 27 * 27; for (const h of sim.heroes) if (!h.ghost && !h.fly) { const d = CD.dist2(h.x, h.y, q.x, q.y); if (d < bd) { bd = d; t = h; } } return t; };
   cab.addEventListener('pointerdown', e => {
     if (state !== 'play' || e.target.closest('button,pre')) return; e.preventDefault(); const q = at(e);
     const f = flyAt(q); if (f && sim.pinHero(f)) { sel = f; hudT = 0; return; }   // 날아가는 유닛을 누르면 그 자리에 고정
     if (sim.tapPick(q.x, q.y)) return;
-    const h = heroAt(q); if (h && aim.id === null) { Object.assign(aim, { id: e.pointerId, h, x: q.x, y: q.y, p: 0 }); return; }
+    const h = heroAt(q);
+    if (h && h.load) { if (aim.id === null) Object.assign(aim, { id: e.pointerId, h, x: q.x, y: q.y, p: 0 }); return; }
+    if (h && h.dock) { if (place.pid === null) lift(h, e); return; } if (h && h.pin) { sim.unpin(h); sel = null; return; }
+    if (q.y < CD.Sim.DZ - 8 && !(sim.items.length && sim.board.energy > 0)) { const s = sim.board.at(q.x, q.y); if (s) return partMenu(s.i); }
     if (sim.items.length && sim.board.energy > 0 && ctl.id === null && q.y < CD.Sim.DZ) { ctl.id = e.pointerId; ctl.x = q.x; ctl.y = q.y; } sel = null; hudT = 0;
   });
   addEventListener('pointermove', e => { if (e.pointerId === place.pid) drag(e); else if (e.pointerId === ctl.id) { const q = at(e); ctl.x = q.x; ctl.y = q.y; } else if (e.pointerId === aim.id) { const q = at(e), dx = aim.x - q.x, dy = aim.y - q.y, d = Math.hypot(dx, dy); aim.p = d < DEAD ? 0 : Math.min(1, d / PULL); aim.ang = Math.atan2(dy, dx); } });
-  const up = e => { if (e.pointerId === place.pid) return drop(e); if (e.pointerId === ctl.id) ctl.id = null; if (e.pointerId !== aim.id) return; const h = aim.h, p = aim.p; aim.id = aim.h = null; aim.p = 0; hudT = 0; if (state !== 'play' || e.type === 'pointercancel') return; if (p > 0) { if (sim.flick(h, aim.ang, p)) sel = null; else rd.text(h.x, h.y - 24, h.stun > 0 ? '기절 중' : `재발사까지 ${Math.ceil(h.rest)}초`, '#fff3d6', 13, .7); } else if (h.pin) { sim.unpin(h); sel = null; } else if (!h.dock) { sim.pinHero(h); sel = h; } else sel = sel === h ? null : h; };
+  const up = e => { if (e.pointerId === place.pid) return drop(e); if (e.pointerId === ctl.id) ctl.id = null; if (e.pointerId !== aim.id) return; const h = aim.h, p = aim.p; aim.id = aim.h = null; aim.p = 0; hudT = 0; if (state !== 'play' || e.type === 'pointercancel') return; if (p > 0) { if (sim.launch(h, aim.ang, p)) sel = null; else rd.text(h.x, h.y - 24, h.stun > 0 ? '기절 중' : `재발사까지 ${Math.ceil(h.rest)}초`, '#fff3d6', 13, .7); } else sel = sel === h ? null : h; };
   for (const t of ['pointerup', 'pointercancel']) addEventListener(t, up);
   cab.addEventListener('contextmenu', e => e.preventDefault());
   function readInput(dt) {
@@ -85,7 +95,7 @@
       if (n > 6) acc = 0;
     }
     if (sel && !sim.heroes.includes(sel)) sel = null; if (aim.h && !sim.heroes.includes(aim.h)) { aim.id = aim.h = null; aim.p = 0; }
-    rd.draw(sim, dt, { demo, sel: demo ? null : sel, aim: aim.h ? aim : null, place: !demo && place.id && place.moved ? place : null });
+    rd.draw(sim, dt, { demo, sel: demo ? null : sel, aim: aim.h ? aim : null, place: !demo && place.id && place.moved && (!place.h || sim.heroes.includes(place.h)) ? place : null });
     if ((hudT -= dt) <= 0) { hudT = .1; hud(); A.intensity = state !== 'play' ? 0 : sim.boss || sim.warn > 0 ? 2 : sim.mode === 'wave' ? 1 : 0; }
   }
   function startDemo() { const lvl = Log.level; Log.level = 'OFF'; sim = new CD.Sim({ seed: Math.random() * 4294967296, char: store.char, hooks: { fx: (t, x, y, d) => { const p = A.play; A.play = () => {}; rd.fx(t, x, y, d); A.play = p; } } }); Log.level = lvl; demo = true; mem = {}; $('cab').className = 'demo'; }
@@ -100,7 +110,7 @@
     if (!place.id) put('heroes', JSON.stringify([sim.pool, own, sim.cost, full, daily, down]), () => sim.pool.map(id => { const D = CD.HEROES[id], b = h('button', { on: e => { e.currentTarget.blur(); if (!e.detail) summon(id); }, 'aria-label': D.name + ' 소환' }, pic(S.marble(id)), h('span', {}, full ? '정원' : sim.cost + 'G')); b.addEventListener('pointerdown', e => grab(id, e)); if (down[id]) b.append(h('u', {}, `부활 ${down[id]}`)); b.style.setProperty('--c', CD.TRAITS[D.el].col); if (own[id]) b.append(h('i', {}, own[id])); return b; })); $('heroes').classList.toggle('off', !sim.canSummon());
     put('bSkill', ch, () => [h('b', {}, CD.CHARS[sim.charId].skill), h('span', {}, ch >= 100 ? '준비 완료!' : ch + '%')]); kb.style.setProperty('--q', ch + '%'); kb.classList.toggle('ready', ch >= 100);
     $('hud').classList.toggle('sel', !!sel);
-    if (sel) { const D = CD.HEROES[sel.id], T = CD.TRAITS, ki = Math.floor(sel.ki); put('build', 'sel' + [sel.uid, sel.star, ki, sel.dock, sel.pin, sel.rush, sel.lv, Math.ceil(sel.hp / 5), sim.total], () => [h('div', { cls: 'info' }, h('b', {}, `${D.name} ${sel.star}성`), h('em', { css: 'background:' + (sel.dock ? '#1f7fb0' : '#c06a08') }, sel.dock ? '디펜스' : sel.pin ? '고정' : sel.rush ? '돌격' : '알까기'), h('em', { css: 'background:' + T[D.el].col }, T[D.el].name), h('em', { css: 'background:' + T[D.cl].col }, T[D.cl].name), h('span', {}, `체력 ${Math.ceil(sel.hp)}/${Math.round(sim.maxHpOf(sel))}` + (sel.lv ? ` · 훈련 ${sel.lv}` : '') + (ki ? ` · 기세 ${ki}` : '') + ` · ${D.desc}`), sim.total > 1 ? btn(`판매 +${6 * Math.pow(2, sel.star - 1)}`, () => { if (sim.sell(sel)) { sel = null; hudT = 0; } }, 'mini') : null)]); return; }
+    if (sel) { const D = CD.HEROES[sel.id]; put('build', 'sel' + [sel.uid, sel.star, sel.dock, sel.pin, sel.load, sel.lv, sel.xp | 0, Math.ceil(sel.rest), Math.ceil(sel.hp / 5), sim.total], () => [h('div', { cls: 'info' }, h('b', {}, `${D.name} ${sel.star}성 Lv.${sel.lv}`), sel.dock ? btn(sel.load ? '내리기' : '발사대로', () => { if (sel.load) sim.unload(sel); else sim.loadHero(sel); hudT = 0; }, 'mini') : null, sim.total > 1 ? btn(`판매 +${6 * Math.pow(2, sel.star - 1)}`, () => { if (sim.sell(sel)) { sel = null; hudT = 0; } }, 'mini') : null, h('span', {}, `체력 ${Math.ceil(sel.hp)}/${Math.round(sim.maxHpOf(sel))} · 공격 ×${sim.lvMul(sel).toFixed(2)} · 경험치 ${Math.floor(sel.xp)}/${CD.xpNeed(sel.lv)}`))]); return; }
     put('build', JSON.stringify([sim.count, sim.relics, p.picks, p.energy > 0 && p.device, Math.ceil(p.energy)]), () => { const a = build(); return Object.keys(sim.count).length ? a : [...a, h('p', {}, '영웅을 소환하면 시너지가 켜집니다.')]; });
   }
   const trait = ([id, n]) => { const T = CD.TRAITS[id], on = n >= 2; return h('span', { css: on ? `background:${T.col};color:#fff` : '', title: `2명: ${T.t2} / 3명: ${T.t3}` }, T.name, h('i', {}, n >= 3 ? '3' : `${n}/${n >= 2 ? 3 : 2}`)); };
@@ -108,6 +118,16 @@
   // 일시정지 화면: 켜진 시너지와 이번 판 영웅 목록
   const detail = () => h('div', { cls: 'detail' }, h('div', { cls: 'chips' }, build()), ...sim.p.s.on.map(o => { const T = CD.TRAITS[o.slice(0, -1)], k = o.slice(-1); return h('p', {}, h('b', { css: 'color:' + (T.lit || '#ffd23f') }, `${T.name} ${k}`), ' ' + T['t' + k]); }), h('div', { cls: 'pool' }, sim.pool.map(id => h('div', {}, pic(S.marble(id)), h('b', {}, CD.HEROES[id].name), h('span', {}, CD.TRAITS[CD.HEROES[id].el].name + ' ' + CD.TRAITS[CD.HEROES[id].cl].name)))));
 
+  // ── 봉 강화 화면 ── 게임을 멈추고 고른다
+  const partPic = (type, l) => { const c = S.mk(120, 120), r = Object.create(CD.Renderer.prototype), x = c.getContext('2d'); r.c = x; r.t = .4; x.setTransform(2.6, 0, 0, 2.6, 0, 0); const q = CD.Board.part(0, 23, 23, type, l || 1); if (q.len) { q.len = 17; q.a = -.5; } if (q.w && type === 'spin') q.w = 40; r.part(q, 23, 23, 0); return c; };
+  function partMenu(i) {
+    const q = sim.board.slots[i], P = CD.PARTS[q.type], next = sim.partCost(q, q.type), X = l => `경험치 +${P.xp * l}, ${P.desc(l)}`; state = 'part'; paused = true; release(); sel = null; A.init(); A.play('ui');
+    let armed = false;   // 화면을 연 그 터치가 버튼까지 누르지 않게, 새로 누른 뒤에만 받는다
+    const buy = (type, e) => { if (!armed && e.detail) return; if (sim.upgradePart(i, type)) close(); else A.play('fizzle'); }, close = () => { state = 'play'; paused = false; hide(); hudT = 0; };
+    const up = h('button', { cls: 'up', on: e => buy(q.type, e) }, partPic(q.type, q.lv), h('b', {}, `${P.name} ${q.lv}단계` + (next < Infinity ? ` → ${q.lv + 1}단계` : ' (최고)')), h('em', {}, next < Infinity ? next + 'G' : '완료'), h('span', {}, next < Infinity ? X(q.lv + 1) : X(q.lv))); up.disabled = !(sim.gold >= next);
+    layer('mid part', h('h2', {}, '장치 강화'), h('p', {}, `가진 골드 ${Math.floor(sim.gold)}G`), btn('닫기', close, 'go'), up,
+      h('div', { cls: 'pick' }, Object.entries(CD.PARTS).filter(([k]) => k !== q.type && k !== 'peg').map(([k, D]) => { const b = h('button', { on: e => buy(k, e) }, partPic(k), h('b', {}, D.name), h('em', {}, D.cost + 'G'), h('small', {}, `경험치 +${D.xp}, ${D.desc(1)}`)); b.disabled = sim.gold < D.cost; return b; }))); over.onpointerdown = () => { armed = true; };
+  }
   // ── 화면(레이어) ──
   function layer(cls, ...kids) { over.className = 'layer on ' + (cls || ''); over.replaceChildren(...kids.filter(Boolean)); over.scrollTop = 0; const f = over.querySelector('[data-focus]'); if (f) f.focus({ preventScroll: true }); }
   const hide = () => { over.className = 'layer'; over.replaceChildren(); if (document.activeElement) document.activeElement.blur(); };
@@ -123,9 +143,9 @@
     }));
     const r = store.run, dl = store.daily && store.daily.date === today() ? ` (최고 ${store.daily.score.toLocaleString('ko-KR')})` : '';
     layer('title', h('div', {}, h('h1', {}, '파칭코', h('br'), '디펜스'),
-      h('p', {}, '몰려오는 대군을 알까기로 쓸어버리고, 디펜스 구역으로 돌아와 지키세요.'), chars, deck,
+      h('p', {}, '유닛을 발사해 봉에 튕기며 키우고, 디펜스 구역에서 대군을 막으세요.'), chars, deck,
       h('div', { cls: 'row2' }, r ? btn(`이어하기 · 스테이지 ${r.stage}`, () => begin({ save: r }), 'go', { 'data-focus': 1 }) : null, btn(r ? '새 게임' : '게임 시작', () => begin({}), r ? '' : 'go', r ? {} : { 'data-focus': 1 }), btn('오늘의 도전' + dl, () => begin({ seed: CD.hashSeed(today()), daily: true })), btn(`강화 상점 · 구슬 ${Math.floor(store.coins)}`, shop), btn('도움말', () => help(title))),
-      h('div', { cls: 'keys' }, K('버튼 끌기', '배치'), K('당겼다 놓기', '알까기'), K('공중에서 누르기', '고정'), h('span', {}, store.best ? `최고 점수 ${store.best.toLocaleString('ko-KR')}` : '디펜스 공격은 자동'))));
+      h('div', { cls: 'keys' }, K('유닛 끌기', '배치와 장전'), K('당겼다 놓기', '발사'), K('봉 누르기', '강화'), h('span', {}, store.best ? `최고 점수 ${store.best.toLocaleString('ko-KR')}` : '디펜스 공격은 자동'))));
   }
   // 12명 중 6명을 골라 편성한다. 이 6명만 전투에서 소환할 수 있다.
   function pickDeck(sel) {
@@ -170,8 +190,8 @@
   function help(back) {
     const D = (a, b) => [h('dt', {}, a), h('dd', {}, b)], cat = (id, t) => h('div', {}, pic(S.capsule(id)), h('b', { css: 'color:' + CD.CATS[CD.ITEM[id].cat].lit }, CD.CATS[CD.ITEM[id].cat].name), h('span', {}, t));
     layer('mid', h('h2', {}, '노는 법'),
-      h('div', { cls: 'cats pads' }, Object.entries(CD.PADS).map(([k, P]) => { const c = S.mk(120, 120), r = Object.create(CD.Renderer.prototype), x = c.getContext('2d'); r.c = x; x.setTransform(2.6, 0, 0, 2.6, 0, 0); r.label = () => {}; r.pad({ type: k, cd: 0, hit: 0 }, 23, 23); return h('div', {}, c, h('b', {}, P.name), h('span', {}, P.desc)); })),
-      h('dl', {}, D('강화 장치', '알이 네모난 장치를 지나면 위 효과를 얻고, 훈련 단계가 1 오릅니다. 훈련은 판이 끝날 때까지 쌓입니다(단계마다 공격과 체력 +4%)'), D('배치', '아래 영웅 버튼을 끌어 원하는 자리에 놓습니다. 같은 영웅 위에 놓으면 바로 합체합니다'), D('공격', '모든 유닛은 어디에 있든 사거리 안의 적을 자동으로 공격합니다'), D('알까기', '유닛을 당겼다 놓으면 날아가 적을 쓸어버립니다. 부딪힌 만큼 자신도 다치고, 8초 뒤에 다시 튕길 수 있습니다'), D('고정', '모든 알은 아래로 떨어집니다. 날아가는 유닛을 누르면 그 자리에 고정되고, 다시 누르면 떨어집니다'), D('돌격', '근거리 영웅은 디펜스 구역 밖에서 힘이 빠지면 가까운 적에게 달려가 싸웁니다'), D('체력', '적은 유닛을 먼저 공격합니다. 쓰러진 유닛은 14초 이상 지나면 디펜스 구역에서 부활하고, 유닛이 없으면 적이 방어선으로 밀려옵니다. 디펜스 구역에서 쉬면 체력이 찹니다'), D('구분', '흰 테두리는 아군, 붉은 테두리는 적, 네모는 강화 장치, 고리가 있는 것은 전리품입니다'), D('벽', '세게 밀린 적이 벽이나 범퍼에 부딪히면 추가 피해를 입습니다'), D('기세', '튕길수록 쌓여 모든 공격이 강해지고, 쉬면 식습니다'), D('합체', '같은 영웅, 같은 별끼리 부딪히면 별이 오릅니다'), D('반응', '알까기 구역에서 원소가 다른 영웅끼리 부딪히면 원소 반응이 터집니다'), D('핀볼', '범퍼와 분홍 킥커는 튕겨 내고, 사출은 적이 많은 곳으로 쏘고, 가속은 위로 밀고, 포털은 서로 이어집니다. 등급과 분신 구간은 전리품 등급을 올리거나 알을 나눕니다'), D('777', '표적 7을 모두 맞히면 쇠구슬 멀티볼'), D('전리품', '누르면 획득, 알로 맞히면 등급이 오릅니다. 7초 동안 아무 영향도 없으면 사라집니다'), D('키보드', '숫자 1~6 소환, Q 필살기, P 일시정지, M 소리, L 로그')),
+      h('div', { cls: 'cats pads' }, Object.entries(CD.PARTS).map(([k, P]) => h('div', {}, partPic(k), h('b', {}, P.name), h('span', {}, P.desc(1))))),
+      h('dl', {}, D('배치', '아래 영웅 버튼을 끌어 원하는 칸에 놓습니다. 한 칸에 유닛 하나만 들어갑니다. 유닛을 끌면 자리를 옮기고, 같은 유닛 위에 놓으면 합체합니다'), D('발사', '유닛을 가운데 발사대로 끌어온 뒤, 당겼다 놓으면 날아갑니다. 떨어지면 자기 칸으로 돌아오고, 8초 뒤에 다시 발사할 수 있습니다'), D('레벨', '봉과 장치에 튕길 때마다 경험치를 얻습니다. 공격력, 충돌 피해, 체력이 레벨에 비례해 오릅니다(레벨마다 +8%)'), D('봉 강화', '봉을 누르면 골드로 위 장치로 바꾸거나 단계를 올릴 수 있습니다. 판이 끝날 때까지 유지됩니다'), D('무적', '날아가는 동안에는 피해를 입지 않습니다'), D('공격', '모든 유닛은 원거리 공격을 하며, 어디에 있든 사거리 안의 적을 자동으로 공격합니다'), D('고정', '날아가는 유닛을 누르면 그 자리에 고정되고, 다시 누르면 떨어집니다'), D('적', '디펜스 구역 앞에 도착하면 공격을 시작합니다. 구역의 유닛을 모두 쓰러뜨려야 방어선을 넘습니다. 쓰러진 유닛은 14초 이상 지나면 부활합니다'), D('구분', '흰 테두리는 아군, 붉은 테두리는 적, 네모는 강화 장치, 고리가 있는 것은 전리품입니다'), D('벽', '세게 밀린 적이 벽이나 범퍼에 부딪히면 추가 피해를 입습니다'), D('기세', '튕길수록 쌓여 모든 공격이 강해지고, 쉬면 식습니다'), D('합체', '같은 영웅, 같은 별끼리 부딪히면 별이 오릅니다'), D('반응', '알까기 구역에서 원소가 다른 영웅끼리 부딪히면 원소 반응이 터집니다'), D('핀볼', '범퍼와 분홍 킥커는 튕겨 내고, 사출은 적이 많은 곳으로 쏘고, 가속은 위로 밀고, 포털은 서로 이어집니다. 등급과 분신 구간은 전리품 등급을 올리거나 알을 나눕니다'), D('777', '표적 7을 모두 맞히면 쇠구슬 멀티볼'), D('전리품', '누르면 획득, 알로 맞히면 등급이 오릅니다. 7초 동안 아무 영향도 없으면 사라집니다'), D('키보드', '숫자 1~6 소환, Q 필살기, P 일시정지, M 소리, L 로그')),
       h('div', { cls: 'cats' }, cat('ticket', '네모'), cat('dmg', '동그라미'), cat('impact', '오각형'), cat('heal', '육각형'), cat('magnet', '마름모')), h('div', { cls: 'detail' }, Object.entries(CD.REACT).map(([k, R]) => h('p', {}, h('b', { css: 'color:' + R.col }, R.name), ' ' + k.split('+').map(x => CD.TRAITS[x].name).join(' + ')))), btn('돌아가기', back, 'go', { 'data-focus': 1 }));
   }
   function pause(on) {

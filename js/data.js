@@ -1,8 +1,8 @@
-// VERSION: v6.0.0 — 2026-12-24 — 유닛 체력과 교전, 중력, 위치 고정, 강화 장치, 끌어서 배치
+// VERSION: v7.0.0 — 2026-12-24 — 칸 배치와 발사대, 레벨과 경험치, 봉 강화, 전원 원거리, 비행 중 무적
 // 밸런스 데이터. 수치를 바꾸면 CHANGELOG에 기록하고 `tests/balance-all.sh`로 전후를 비교할 것.
 (function (CD) {
   'use strict';
-  const pct = v => Math.round(v * 100) + '%', P = v => '+' + pct(v), N = v => '+' + v, G = (a, b, c, d) => [0, a, b, c, d];
+  const pf = v => v.toFixed(1), pct = v => Math.round(v * 100) + '%', P = v => '+' + pct(v), N = v => '+' + v, G = (a, b, c, d) => [0, a, b, c, d];
   CD.GRADES = [null, { name: '일반', col: '#e9e2cf' }, { name: '희귀', col: '#4fc3f7' }, { name: '영웅', col: '#ff7ac8' }, { name: '전설', col: '#ffd23f' }];
 
   // ── 원소와 직업 ── n2/n3 = 서로 다른 영웅 2/3명이 전장에 있을 때의 효과(누적)
@@ -21,17 +21,17 @@
   // ── 영웅 알 ── hit=알까기 기본 피해, m=무게, dmg/rate/range=타워 공격
   CD.HEROES = {
     gunner: { name: '총잡이', el: 'fire', cl: 'ranger', hit: 22, m: 1, dmg: 7, rate: 3, range: 190, pierce: 2, atk: 'shot', desc: '빠른 관통 연사' },
-    berserk:{ name: '광전사', el: 'fire', cl: 'warrior', hit: 36, m: 1.5, dmg: 20, rate: 1.5, range: 62, atk: 'melee', desc: '기세 효과 2배' },
+    berserk:{ name: '광전사', el: 'fire', cl: 'warrior', hit: 36, m: 1.5, dmg: 19, rate: 1.3, range: 180, pierce: 3, atk: 'shot', look: 'axe', sz: 8, desc: '관통하는 도끼 투척. 기세 효과 2배' },
     pyro:   { name: '화염술사', el: 'fire', cl: 'mage', hit: 20, m: 1, dmg: 20, rate: .8, range: 210, atk: 'blast', area: 44, desc: '폭발 화염구' },
     sniper: { name: '저격수', el: 'ice', cl: 'ranger', hit: 20, m: .9, dmg: 38, rate: .6, range: 300, atk: 'pierce', desc: '전장 전체 관통 저격' },
-    knight: { name: '기사', el: 'ice', cl: 'warrior', hit: 34, m: 2.4, dmg: 16, rate: 1.1, range: 58, atk: 'melee', desc: '튼튼한 방패. 받는 피해 -40%' },
-    frost:  { name: '서리술사', el: 'ice', cl: 'mage', hit: 18, m: 1, dmg: 10, rate: .8, range: 110, atk: 'nova', desc: '주변을 얼리는 파동' },
-    boxer:  { name: '권투가', el: 'bolt', cl: 'warrior', hit: 32, m: 1.3, dmg: 11, rate: 2.4, range: 56, atk: 'melee', knock: 90, desc: '때릴 때마다 밀쳐냄' },
+    knight: { name: '기사', el: 'ice', cl: 'warrior', hit: 34, m: 2.4, dmg: 13, rate: 1, range: 170, pierce: 5, atk: 'shot', look: 'blade', sz: 13, desc: '넓은 검기. 받는 피해 -40%' },
+    frost:  { name: '서리술사', el: 'ice', cl: 'mage', hit: 18, m: 1, dmg: 13, rate: .8, range: 200, atk: 'blast', area: 52, look: 'ice', desc: '넓게 얼리는 얼음 폭탄' },
+    boxer:  { name: '권투가', el: 'bolt', cl: 'warrior', hit: 32, m: 1.3, dmg: 11, rate: 1.9, range: 175, pierce: 1, atk: 'shot', look: 'fist', sz: 8, knock: 90, desc: '적을 밀쳐내는 주먹 탄' },
     storm:  { name: '번개술사', el: 'bolt', cl: 'mage', hit: 20, m: 1, dmg: 13, rate: 1.1, range: 190, atk: 'chain', desc: '다섯 명에게 튀는 번개' },
-    bard:   { name: '악사', el: 'bolt', cl: 'support', hit: 18, m: 1, dmg: 5, rate: 1, range: 95, atk: 'shot', aura: { rate: .3 }, desc: '주변 아군 공격 속도 +30%' },
+    bard:   { name: '악사', el: 'bolt', cl: 'support', hit: 18, m: 1, dmg: 5, rate: 1, range: 190, atk: 'shot', aura: { rate: .3 }, desc: '주변 아군 공격 속도 +30%' },
     archer: { name: '독궁수', el: 'poison', cl: 'ranger', hit: 20, m: .9, dmg: 9, rate: 1.4, range: 260, pierce: 1, atk: 'shot', poison: 6, desc: '긴 사거리와 중독' },
-    herb:   { name: '약초사', el: 'poison', cl: 'support', hit: 18, m: 1, dmg: 6, rate: 1, range: 95, atk: 'shot', poison: 4, aura: { dmg: .3 }, desc: '주변 아군 공격력 +30%' },
-    miner:  { name: '광부', el: 'poison', cl: 'support', hit: 30, m: 1.6, dmg: 9, rate: 1, range: 60, atk: 'melee', gold: 7, desc: '7초마다 골드를 캠' },
+    herb:   { name: '약초사', el: 'poison', cl: 'support', hit: 18, m: 1, dmg: 6, rate: 1, range: 190, atk: 'shot', poison: 4, aura: { dmg: .3 }, desc: '주변 아군 공격력 +30%' },
+    miner:  { name: '광부', el: 'poison', cl: 'support', hit: 30, m: 1.6, dmg: 9, rate: 1, range: 180, pierce: 1, atk: 'shot', look: 'pick', sz: 7, gold: 7, desc: '곡괭이 투척. 7초마다 골드를 캠' },
   };
   CD.DECK = 6; CD.DECK0 = ['gunner', 'knight', 'pyro', 'storm', 'archer', 'boxer'];   // 편성 인원과 기본 편성
   CD.STAR_MUL = 2.15; CD.STAR_MAX = 4;
@@ -41,13 +41,21 @@
     'bolt+ice':    { name: '초전도', dmg: 1.4, r: 100, vul: 5, slow: 2, col: '#b8ecff' }, 'fire+poison': { name: '유독 화염', dmg: 1.2, r: 90, burn: 4, poison: 3, col: '#d8f060' },
     'ice+poison':  { name: '맹독 서리', dmg: 1, r: 95, freeze: 1.6, poison: 2, col: '#a0f0d0' }, 'bolt+poison': { name: '감전 확산', dmg: 1.6, r: 130, poison: 2, chain: 1, col: '#e8ff70' },
   };
-  // ── 강화 장치 ── 알이 지나가면 발동. 어떤 장치든 지날 때마다 그 영웅의 훈련 단계가 영구히 1 오른다(공격, 체력 +4%)
-  CD.PADS = {
-    heal:   { name: '회복', col: '#1fa85a', desc: '체력 40% 회복' }, rate: { name: '연사', col: '#d8a010', desc: '12초간 공격 속도 +60%' },
-    atk:    { name: '공격', col: '#d8342c', desc: '12초간 공격력 +50%' }, shield: { name: '보호막', col: '#2f8fd8', desc: '최대 체력 40%만큼 피해 흡수' },
-    giant:  { name: '거대화', col: '#8a45d6', desc: '착지할 때까지 1.5배로 커짐' }, coin: { name: '골드', col: '#b8860b', desc: '골드 +5' }, bomb: { name: '폭발', col: '#e2661c', desc: '그 자리에서 폭발' },
+  // ── 핀볼 장치 ── 봉을 눌러 바꾼다. 모든 장치는 기본으로 경험치(xp × 단계)를 주고, 그 위에 고유 효과가 붙는다
+  // cost=설치 비용, 단계 올리기는 cost × 현재 단계 × 1.2
+  CD.PARTS = {
+    peg:    { name: '봉', col: '#8d99a5', xp: 3, cost: 12, desc: l => '튕기면 경험치' }, bump: { name: '범퍼', col: '#c4242c', xp: 5, cost: 18, desc: l => `세게 튕겨내고 골드 +${pf(.4 * l)}` },
+    spin:   { name: '스피너', col: '#1f9a6a', xp: 5, cost: 18, desc: l => `빠르게 지날수록 기세 +${l}~${l + 4}` }, rotor: { name: '회전막대', col: '#2fb8c8', xp: 5, cost: 18, desc: l => '돌면서 알을 쳐올림' },
+    boost:  { name: '가속', col: '#134a5c', xp: 5, cost: 20, desc: l => '알을 위로 다시 쏘아 올림' }, portal: { name: '포털', col: '#6a2ab0', xp: 6, cost: 24, desc: l => '맨 위로 순간 이동' },
+    hole:   { name: '사출구', col: '#b8860b', xp: 6, cost: 26, desc: l => '적이 많은 곳으로 강하게 발사' }, target: { name: '777', col: '#c4242c', xp: 6, cost: 28, desc: l => '세 번 맞히면 멀티볼' },
+    heal:   { name: '회복', col: '#1fa85a', xp: 6, cost: 20, pad: 1, desc: l => `체력 ${25 + 15 * l}% 회복` }, rate: { name: '연사', col: '#d8a010', xp: 6, cost: 26, pad: 1, desc: l => `${8 + 4 * l}초간 공격 속도 +60%` },
+    atk:    { name: '공격', col: '#d8342c', xp: 6, cost: 26, pad: 1, desc: l => `${8 + 4 * l}초간 공격력 +50%` }, shield: { name: '보호막', col: '#2f8fd8', xp: 6, cost: 20, pad: 1, desc: l => `체력 ${25 + 15 * l}%만큼 피해 흡수` },
+    giant:  { name: '거대화', col: '#8a45d6', xp: 6, cost: 24, pad: 1, desc: l => `이번 비행 동안 ${(1.35 + .15 * l).toFixed(2)}배로 커짐` }, coin: { name: '골드', col: '#b8860b', xp: 6, cost: 26, pad: 1, desc: l => `골드 +${2 + 2 * l}` },
+    bomb:   { name: '폭발', col: '#e2661c', xp: 6, cost: 26, pad: 1, desc: l => '그 자리에서 폭발' },
   };
-  CD.LV_MAX = 30; CD.LV_GAIN = .04;
+  CD.PART_MAX = 3; CD.PADS = Object.fromEntries(Object.entries(CD.PARTS).filter(([, p]) => p.pad));
+  // ── 유닛 레벨 ── 공격력, 알까기 피해, 체력이 레벨에 비례한다: 1 + LV_GAIN × (레벨 - 1)
+  CD.LV_MAX = 50; CD.LV_GAIN = .08; CD.xpNeed = lv => 12 + 8 * (lv - 1);
   // 영웅 체력: 전사는 앞에서 버티고 나머지는 약하다
   CD.HERO_HP = { warrior: 340, support: 170, ranger: 130, mage: 130 };
   CD.reactKey = (a, b) => [a, b].sort().join('+');
@@ -83,15 +91,15 @@
   CD.DEVICES = { magnet: '자석', tilt: '기울임' };
 
   CD.RELICS = [
-    { id: 'twin', name: '쌍둥이 알', desc: '디펜스 구역에서 튕길 때마다 분신 1개가 함께 나간다' },
+    { id: 'twin', name: '쌍둥이 알', desc: '발사할 때마다 분신 1개가 함께 나간다' },
     { id: 'homing', name: '자석 구슬', desc: '날아가는 알이 가까운 적 쪽으로 휜다' },
-    { id: 'quake', name: '착지 충격', desc: '알이 고정되거나 돌격을 시작할 때 주변에 충격파를 일으킨다' },
+    { id: 'quake', name: '착지 충격', desc: '알을 공중에 고정할 때 주변에 충격파를 일으킨다' },
     { id: 'snow', name: '눈덩이', desc: '날아가는 알이 튕길수록 커진다' },
     { id: 'glass', name: '유리 구슬', desc: '알까기 피해 2배. 대신 일반 공격력 -15%' },
     { id: 'crowd', name: '넓은 판', desc: '영웅 최대 인원 +2' },
     { id: 'goldpin', name: '황금 핀', desc: '강화 구간이 하나 늘어난다' },
     { id: 'wide', name: '넓은 관문', desc: '강화 구간 폭 +45%' },
-    { id: 'fever', name: '럭키 세븐', desc: '777 표적을 2개만 맞혀도 멀티볼' },
+    { id: 'fever', name: '럭키 세븐', desc: '777 표적을 두 번만 맞혀도 멀티볼' },
     { id: 'phoenix', name: '불사조 깃털', desc: '쓰러지면 목숨 8로 한 번 부활한다' },
     { id: 'clover', name: '네잎클로버', desc: '전리품 확률 +40%' },
     { id: 'thorn', name: '가시 방어선', desc: '돌파당하면 방어선 근처를 폭파한다' },
@@ -139,10 +147,10 @@
     { name: '사막 제철소', theme: 'desert', mid: 'shaman', boss: 'dragon' }, { name: '얼어붙은 항구', theme: 'ice',  mid: 'golem',  boss: 'witch' },
     { name: '마왕의 오락실', theme: 'palace', mid: 'biker', boss: 'jackpot' },
   ];
-  const HP = [.75, 6.5, 38, 175, 540], MID = [1.3, 12, 70, 315, 950], BOSS = [2.1, 19, 105, 470, 1420];
+  const HP = [.95, 10.5, 80, 450, 1500], MID = [1.9, 20, 150, 830, 2700], BOSS = [3, 32, 225, 1250, 4000];
   const curve = (t, n, over) => t[Math.min(n, 5) - 1] * Math.pow(over, Math.max(0, n - 5));
   CD.difficulty = n => ({
-    hp: curve(HP, n, 1.7), midHp: curve(MID, n, 1.75), bossHp: curve(BOSS, n, 1.75), atk: [1, 2.4, 5.4, 12, 24][Math.min(n, 5) - 1] * Math.pow(1.5, Math.max(0, n - 5)), speed: Math.min(2.4, .82 + n * .22), cd: Math.max(.5, 1.15 - n * .1),
+    hp: curve(HP, n, 1.7), midHp: curve(MID, n, 1.75), bossHp: curve(BOSS, n, 1.75), atk: [1.2, 3, 7.5, 17, 34][Math.min(n, 5) - 1] * Math.pow(1.5, Math.max(0, n - 5)), speed: Math.min(2.4, .82 + n * .22), cd: Math.max(.5, 1.15 - n * .1),
     count: 56 + n * 24, interval: Math.max(.6, 1.7 - n * .18), elite: Math.min(.5, .08 + n * .06), alive: Math.min(170, 70 + n * 20), dropEvery: 34 + n * 20,
   });
   CD.AFFIXES = {
@@ -152,7 +160,7 @@
 
   // ── 대장 ── 시작 영웅과 필살기가 다르다
   CD.CHARS = {
-    hana:  { name: '하나', desc: '총공격: 모든 영웅 알이 한꺼번에 돌격', skill: '총공격', hp: 20, gates: 0, energy: 8, cost: 0, col: ['#d8342c', '#e8c07a', '#4c6b3c'] },
+    hana:  { name: '하나', desc: '총공격: 모든 유닛이 한꺼번에 발사', skill: '총공격', hp: 20, gates: 0, energy: 8, cost: 0, col: ['#d8342c', '#e8c07a', '#4c6b3c'] },
     dol:   { name: '쇠돌', desc: '목숨 28. 볼링: 거대 쇠공이 전장을 쓸어버림', skill: '볼링', hp: 28, gates: 0, energy: 6, cost: 250, col: ['#2f6fb8', '#5b4636', '#8a6a3c'] },
     gusul: { name: '구슬', desc: '구간 +1. 잭팟: 즉시 멀티볼', skill: '잭팟', hp: 16, gates: 1, energy: 20, cost: 400, col: ['#f2b01e', '#30303a', '#8b3f7f'] },
   };

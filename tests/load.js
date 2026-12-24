@@ -1,4 +1,4 @@
-// VERSION: v6.0.0 — 2026-12-24 — 유닛 체력과 교전, 중력, 위치 고정, 강화 장치, 끌어서 배치
+// VERSION: v7.0.0 — 2026-12-24 — 칸 배치와 발사대, 레벨과 경험치, 봉 강화, 전원 원거리, 비행 중 무적
 for (const f of ['core', 'data', 'pachinko', 'sim', 'bot']) require('../js/' + f + '.js');
 const CD = globalThis.CD;
 CD.Log.level = process.env.LOG || 'WARN';

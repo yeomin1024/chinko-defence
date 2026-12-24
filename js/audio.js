@@ -1,4 +1,4 @@
-// VERSION: v6.0.0 — 2026-12-24 — 유닛 체력과 교전, 중력, 위치 고정, 강화 장치, 끌어서 배치
+// VERSION: v7.0.0 — 2026-12-24 — 칸 배치와 발사대, 레벨과 경험치, 봉 강화, 전원 원거리, 비행 중 무적
 // 효과음과 배경 음악을 WebAudio로 합성한다(외부 음원 없음).
 (function (CD) {
   'use strict';
@@ -29,6 +29,7 @@
   const GAP = { fire: .055, hit: .05, peg: .035, eshot: .08, boom: .07, kill: .05, clank: .08, strike: .04, bite: .09, wall: .07, sling: .05, rotor: .06, spin: .1, clack: .04, slash: .07, nova: .1, parry: .05, chip: .06 };
   const SFX = {
     fire: (t, o) => { const w = o.w; if (w === 'laser') tone(t, 'sawtooth', 1500, 380, .1, .07); else if (w === 'rocket' || w === 'homing') hiss(t, .22, .2, 1600); else if (w === 'flame') hiss(t, .12, .08, 900); else if (w === 'shotgun') { hiss(t, .2, .32, 2600); tone(t, 'square', 160, 50, .1, .12); } else { hiss(t, .06, .16, 4200); tone(t, 'square', 320, 90, .05, .06); } },
+    level: t => arp(t, [659, 880, 1319], .05, .18, .12), part: t => { arp(t, [392, 587, 784, 1175], .06, .2, .13); hiss(t, .08, .15, 4000); }, load: t => { tone(t, 'square', 300, 620, .1, .1); hiss(t, .04, .14, 2600); },
     hit: t => tone(t, 'square', 210, 110, .04, .05), clank: t => tone(t, 'triangle', 1400, 900, .07, .12),
     kill: t => { hiss(t, .2, .2, 1500); tone(t, 'square', 260, 60, .15, .09); }, boom: t => { hiss(t, .38, .34, 900); tone(t, 'sine', 130, 34, .3, .3); },
     nuke: t => { hiss(t, 1.1, .6, 1400); tone(t, 'sine', 110, 24, 1, .5); }, eshot: t => tone(t, 'triangle', 520, 240, .09, .07),
